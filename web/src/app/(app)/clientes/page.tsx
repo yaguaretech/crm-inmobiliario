@@ -1,0 +1,69 @@
+"use client";
+
+import Link from "next/link";
+import { useDeferredValue, useState } from "react";
+
+import { Card, EmptyState, ErrorBox, Input, PageHeader, Pill, Spinner } from "@/components/ui";
+import { Icon } from "@/components/ui/icon";
+import { errorText, useClients } from "@/lib/api/queries";
+import { ago } from "@/lib/format";
+
+export default function ClientsPage() {
+  const [q, setQ] = useState("");
+  const deferred = useDeferredValue(q.trim());
+  const clients = useClients(deferred);
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Clientes" subtitle="Cada cliente reúne todos sus leads e historial." />
+
+      <div className="relative max-w-md">
+        <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+        <Input aria-label="Buscar clientes" placeholder="Buscar por nombre, teléfono o email" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+
+      {clients.error ? (
+        <ErrorBox>{errorText(clients.error)}</ErrorBox>
+      ) : !clients.data ? (
+        <Spinner />
+      ) : clients.data.length === 0 ? (
+        <Card>
+          <EmptyState title={deferred ? "No encontramos clientes" : "Todavía no hay clientes"}>{deferred ? "Probá con otro nombre o teléfono." : "Los clientes se crean al cargar un lead."}</EmptyState>
+        </Card>
+      ) : (
+        <Card className="overflow-x-auto">
+          <table className="w-full min-w-[620px] text-left text-[13.5px]">
+            <thead className="border-b border-rule text-small text-muted">
+              <tr>
+                <th className="px-4 py-2.5 font-medium">Cliente</th>
+                <th className="px-3 py-2.5 font-medium">Teléfono</th>
+                <th className="px-3 py-2.5 font-medium">Leads</th>
+                <th className="px-3 py-2.5 font-medium">Última actividad</th>
+              </tr>
+            </thead>
+            <tbody>
+              {clients.data.map((c) => (
+                <tr key={c.id} className="border-b border-rule last:border-0 hover:bg-raised">
+                  <td className="px-4 py-2.5">
+                    <Link href={`/clientes/${c.id}`} className="font-medium hover:underline">
+                      {c.name}
+                    </Link>
+                    {c.email && <div className="text-small text-muted">{c.email}</div>}
+                  </td>
+                  <td className="px-3 py-2.5">{c.phone}</td>
+                  <td className="px-3 py-2.5">
+                    <span className="flex items-center gap-2">
+                      {c.lead_count}
+                      {c.open_lead_count > 0 && <Pill tone="brand">{c.open_lead_count} abiertos</Pill>}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-muted">{ago(c.last_activity_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
+    </div>
+  );
+}

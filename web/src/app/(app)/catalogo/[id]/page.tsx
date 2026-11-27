@@ -1,0 +1,81 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+
+import { UnitTable } from "@/components/domain/units";
+import { ButtonLink, Card, CardHeader, EmptyState, ErrorBox, Facts, PageHeader, Select, Spinner } from "@/components/ui";
+import { errorText, isStatus, useDevelopment, useHasModule, useUnits } from "@/lib/api/queries";
+import type { UnitStatus } from "@/lib/api/types";
+import { UNIT_STATUS_LABEL } from "@/lib/format";
+
+export default function DevelopmentPage() {
+  const { id } = useParams<{ id: string }>();
+  const dev = useDevelopment(id);
+  const [status, setStatus] = useState<UnitStatus | "">("");
+  const units = useUnits({ development_id: id, status: status || undefined }, !!dev.data);
+  const aguavista = useHasModule("aguavista");
+
+  if (dev.error)
+    return isStatus(dev.error, 404) ? (
+      <Card>
+        <EmptyState title="Este desarrollo no existe" action={<Link className="text-brand hover:underline" href="/catalogo">Volver al catálogo</Link>} />
+      </Card>
+    ) : (
+      <ErrorBox>{errorText(dev.error)}</ErrorBox>
+    );
+  if (!dev.data) return <Spinner />;
+  const d = dev.data;
+  const isAguavista = aguavista.enabled && d.name.toLowerCase() === "aguavista";
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        crumbs={[{ label: "Catálogo", href: "/catalogo" }, { label: d.name }]}
+        title={d.name}
+        subtitle={[d.city, d.status].filter(Boolean).join(" · ")}
+        actions={
+          <>
+            {isAguavista && <ButtonLink href="/aguavista">Ver master plan</ButtonLink>}
+            <ButtonLink href={`/leads?development_id=${d.id}&vista=lista`} variant="primary">
+              {d.open_lead_count} {d.open_lead_count === 1 ? "lead abierto" : "leads abiertos"}
+            </ButtonLink>
+          </>
+        }
+      />
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-section font-semibold">Unidades</h2>
+            <Select aria-label="Estado" className="w-auto" value={status} onChange={(e) => setStatus(e.target.value as UnitStatus | "")}>
+              <option value="">Todos los estados</option>
+              {Object.entries(UNIT_STATUS_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {units.error ? <ErrorBox>{errorText(units.error)}</ErrorBox> : !units.data ? <Spinner /> : <UnitTable units={units.data} showCity={false} />}
+        </div>
+
+        <Card className="self-start">
+          <CardHeader title="Datos" />
+          <div className="space-y-4 p-4">
+            <Facts
+              items={[
+                ["Ciudad", d.city],
+                ["Dirección", d.address ?? "—"],
+                ["Unidades", `${d.available_count} disponibles de ${d.unit_count}`],
+                ...(d.financing ? ([["Financiación", d.financing]] as Array<[string, string]>) : []),
+              ]}
+            />
+            {d.description && <p className="whitespace-pre-line text-[13.5px] text-muted">{d.description}</p>}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}

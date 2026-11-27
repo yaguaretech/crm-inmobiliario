@@ -1,0 +1,191 @@
+import type { Branding, Channel, CreatedVia, ModuleKey, Operation, Role, UnitKind, UnitStatus } from "@/lib/api/types";
+
+import solari from "./fixtures/solari.json";
+
+/**
+ * Mock database: the same tables the Supabase schema will have, every business row with
+ * `org_id`. Two organizations so the tenant rules are exercised from day one:
+ * - Solari Bienes Raíces: catalog surveyed from its website, the `aguavista` module on.
+ * - Inmobiliaria Río Claro: fictitious demo organization, no optional modules.
+ */
+export const DB_VERSION = 4;
+
+export type OrgRecord = { id: string; slug: string; name: string; branding: Branding };
+export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
+export type UserRecord = { id: string; org_id: string; name: string; email: string; role: Role };
+export type StageRecord = { id: string; org_id: string; name: string; position: number; kind: "open" | "won" | "lost" };
+export type ClientRecord = {
+  id: string;
+  org_id: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  notes: string | null;
+  created_at: string;
+};
+export type LeadRecord = {
+  id: string;
+  org_id: string;
+  client_id: string;
+  unit_id: string | null;
+  development_id: string | null;
+  channel: Channel;
+  operation: Operation;
+  stage_id: string;
+  assigned_agent_id: string | null;
+  created_via: CreatedVia;
+  created_at: string;
+  updated_at: string;
+  last_interaction_at: string | null;
+};
+export type DevelopmentRecord = {
+  id: string;
+  org_id: string;
+  name: string;
+  city: string;
+  address: string | null;
+  status: string | null;
+  description: string;
+  financing: string | null;
+  cover_url: string | null;
+};
+export type UnitRecord = {
+  id: string;
+  org_id: string;
+  code: string;
+  title: string;
+  kind: UnitKind;
+  operation: "venta" | "alquiler";
+  status: UnitStatus;
+  city: string;
+  area_m2: number | null;
+  price: number | null;
+  currency: "USD" | "PYG" | "ARS";
+  development_id: string | null;
+  cover_url: string | null;
+};
+
+export type MockDb = {
+  version: number;
+  organizations: OrgRecord[];
+  organization_modules: ModuleRecord[];
+  users: UserRecord[];
+  stages: StageRecord[];
+  clients: ClientRecord[];
+  leads: LeadRecord[];
+  developments: DevelopmentRecord[];
+  units: UnitRecord[];
+};
+
+export const ORG_SOLARI = "org-solari";
+export const ORG_DEMO = "org-rioclaro";
+
+const DEFAULT_STAGES: Array<[string, string, StageRecord["kind"]]> = [
+  ["st-new", "Nuevo", "open"],
+  ["st-contacted", "Contactado", "open"],
+  ["st-visit-scheduled", "Visita agendada", "open"],
+  ["st-visit-done", "Visita hecha", "open"],
+  ["st-offer", "Oferta", "open"],
+  ["st-won", "Cerrado", "won"],
+  ["st-lost", "Perdido", "lost"],
+];
+
+/** What the organization onboarding script will do: default stages per organization. */
+export const stagesFor = (org_id: string): StageRecord[] =>
+  DEFAULT_STAGES.map(([key, name, kind], i) => ({ id: `${org_id}:${key}`, org_id, name, position: i, kind }));
+
+/** Demo users. In production they are Supabase users with a membership. */
+export const USERS: UserRecord[] = [
+  { id: "usr-solari-admin", org_id: ORG_SOLARI, name: "Laura Benítez", email: "admin@solari.demo", role: "admin" },
+  { id: "usr-solari-a1", org_id: ORG_SOLARI, name: "Carlos Ríos", email: "carlos@solari.demo", role: "agent" },
+  { id: "usr-solari-a2", org_id: ORG_SOLARI, name: "Ana Sosa", email: "ana@solari.demo", role: "agent" },
+  { id: "usr-rc-admin", org_id: ORG_DEMO, name: "Martín Duarte", email: "admin@rioclaro.demo", role: "admin" },
+  { id: "usr-rc-a1", org_id: ORG_DEMO, name: "Paula Vera", email: "paula@rioclaro.demo", role: "agent" },
+];
+
+/** The surveyed leads are from Oct 2026: shift their dates so the newest one is from yesterday. */
+const LATEST = Math.max(...solari.leads.map((l) => new Date(l.last_interaction_at ?? l.created_at).getTime()));
+const shift = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + (Date.now() - 86_400_000 - LATEST)).toISOString() : null);
+
+function solariRows(): Pick<MockDb, "clients" | "leads" | "developments" | "units"> {
+  const agents = ["usr-solari-admin", "usr-solari-a1", "usr-solari-a2"];
+  return {
+    developments: solari.developments.map((d) => ({ ...d, org_id: ORG_SOLARI, cover_url: null })),
+    units: solari.units.map((u) => ({ ...u, org_id: ORG_SOLARI, cover_url: null }) as UnitRecord),
+    clients: solari.clients.map((c) => ({ ...c, org_id: ORG_SOLARI, created_at: shift(c.created_at)! })),
+    leads: solari.leads.map(({ agent_index, ...l }) => ({
+      ...l,
+      created_at: shift(l.created_at)!,
+      last_interaction_at: shift(l.last_interaction_at),
+      org_id: ORG_SOLARI,
+      channel: l.channel as Channel,
+      operation: l.operation as Operation,
+      created_via: l.created_via as CreatedVia,
+      stage_id: `${ORG_SOLARI}:${l.stage_id}`,
+      assigned_agent_id: agent_index === 0 && l.stage_id === "st-new" ? null : agents[agent_index],
+      updated_at: shift(l.last_interaction_at ?? l.created_at)!,
+    })),
+  };
+}
+
+function demoRows(): Pick<MockDb, "clients" | "leads" | "developments" | "units"> {
+  const o = ORG_DEMO;
+  const developments: DevelopmentRecord[] = [
+    { id: "rc-dev-1", org_id: o, name: "Torres del Parque", city: "Posadas", address: "Av. Costanera 1200", status: "En construcción", description: "Dos torres de departamentos de 1 y 2 dormitorios frente a la costanera.", financing: "Anticipo 30% y 24 cuotas en pesos.", cover_url: null },
+    { id: "rc-dev-2", org_id: o, name: "Loteo Los Lapachos", city: "Garupá", address: "Ruta 12 km 8", status: "Lotes con servicios", description: "Loteo abierto de 60 lotes de 300 a 450 m² con luz y agua.", financing: null, cover_url: null },
+  ];
+  const units: UnitRecord[] = [
+    { id: "rc-u-1", org_id: o, code: "TP-A-302", title: "Depto 2 dorm. piso 3 torre A", kind: "departamento", operation: "venta", status: "disponible", city: "Posadas", area_m2: 68, price: 92000, currency: "USD", development_id: "rc-dev-1", cover_url: null },
+    { id: "rc-u-2", org_id: o, code: "TP-A-504", title: "Depto 1 dorm. piso 5 torre A", kind: "departamento", operation: "venta", status: "reservado", city: "Posadas", area_m2: 45, price: 64000, currency: "USD", development_id: "rc-dev-1", cover_url: null },
+    { id: "rc-u-3", org_id: o, code: "LL-M2-L07", title: "Lote 7 manzana 2 — 360 m²", kind: "lote", operation: "venta", status: "disponible", city: "Garupá", area_m2: 360, price: 18500, currency: "USD", development_id: "rc-dev-2", cover_url: null },
+    { id: "rc-u-4", org_id: o, code: "LL-M2-L08", title: "Lote 8 manzana 2 — 360 m²", kind: "lote", operation: "venta", status: "vendido", city: "Garupá", area_m2: 360, price: 18500, currency: "USD", development_id: "rc-dev-2", cover_url: null },
+    { id: "rc-u-5", org_id: o, code: "RC-118", title: "Casa 3 dorm. barrio Villa Sarita", kind: "casa", operation: "alquiler", status: "disponible", city: "Posadas", area_m2: 140, price: 650000, currency: "ARS", development_id: null, cover_url: null },
+  ];
+  const clients: ClientRecord[] = [
+    { id: "rc-cli-1", org_id: o, name: "Jorge Ramírez", phone: "+54 376 455 1001", email: "jorge@example.com", notes: null, created_at: "2026-11-10T13:00:00.000Z" },
+    { id: "rc-cli-2", org_id: o, name: "Silvia Méndez", phone: "+54 376 455 1002", email: null, notes: "Busca lote para construir", created_at: "2026-11-15T15:30:00.000Z" },
+    // Same phone as a Solari client: duplicates are per organization, so this is allowed.
+    { id: "rc-cli-3", org_id: o, name: "Marcos B.", phone: solari.clients[0].phone, email: null, notes: null, created_at: "2026-11-18T12:00:00.000Z" },
+  ];
+  const leads: LeadRecord[] = [
+    { id: "rc-lead-1", org_id: o, client_id: "rc-cli-1", unit_id: "rc-u-1", development_id: null, channel: "instagram", operation: "compra", stage_id: `${o}:st-contacted`, assigned_agent_id: "usr-rc-a1", created_via: "formulario", created_at: "2026-11-10T13:00:00.000Z", updated_at: "2026-11-20T10:00:00.000Z", last_interaction_at: "2026-11-20T10:00:00.000Z" },
+    { id: "rc-lead-2", org_id: o, client_id: "rc-cli-2", unit_id: null, development_id: "rc-dev-2", channel: "whatsapp", operation: "compra", stage_id: `${o}:st-new`, assigned_agent_id: null, created_via: "formulario", created_at: "2026-11-15T15:30:00.000Z", updated_at: "2026-11-15T15:30:00.000Z", last_interaction_at: null },
+    { id: "rc-lead-3", org_id: o, client_id: "rc-cli-3", unit_id: "rc-u-5", development_id: null, channel: "web", operation: "alquiler", stage_id: `${o}:st-visit-scheduled`, assigned_agent_id: "usr-rc-admin", created_via: "formulario", created_at: "2026-11-18T12:00:00.000Z", updated_at: "2026-11-22T09:00:00.000Z", last_interaction_at: "2026-11-22T09:00:00.000Z" },
+  ];
+  return { developments, units, clients, leads };
+}
+
+export function createSeed(): MockDb {
+  const s = solariRows();
+  const d = demoRows();
+  return {
+    version: DB_VERSION,
+    organizations: [
+      // Brand colors to confirm with each client; they live in organizations.settings, not in code.
+      { id: ORG_SOLARI, slug: "solari", name: "Solari Bienes Raíces", branding: { display_name: "Solari", logo_url: null, primary: "#1E4A6B", primary_ink: "#FFFFFF", accent: "#C9A227" } },
+      { id: ORG_DEMO, slug: "rioclaro", name: "Inmobiliaria Río Claro", branding: { display_name: "Río Claro", logo_url: null, primary: "#2F6F5E", primary_ink: "#FFFFFF", accent: null } },
+    ],
+    organization_modules: [
+      {
+        org_id: ORG_SOLARI,
+        key: "aguavista",
+        enabled: true,
+        config: {
+          development_id: solari.developments.find((x) => x.name.toLowerCase() === "aguavista")?.id ?? null,
+          image_url: "/modules/aguavista/master-plan.jpg",
+          financing_plans: [
+            { id: "contado", name: "Contado (10% de descuento)", down_payment_pct: 100, installments: 0, discount_pct: 10, annual_rate_pct: 0 },
+            { id: "30-36", name: "Anticipo 30% + 36 cuotas sin interés", down_payment_pct: 30, installments: 36, discount_pct: 0, annual_rate_pct: 0 },
+            { id: "20-60", name: "Anticipo 20% + 60 cuotas (6% anual)", down_payment_pct: 20, installments: 60, discount_pct: 0, annual_rate_pct: 6 },
+          ],
+        },
+      },
+    ],
+    users: USERS,
+    stages: [...stagesFor(ORG_SOLARI), ...stagesFor(ORG_DEMO)],
+    clients: [...s.clients, ...d.clients],
+    leads: [...s.leads, ...d.leads],
+    developments: [...s.developments, ...d.developments],
+    units: [...s.units, ...d.units],
+  };
+}

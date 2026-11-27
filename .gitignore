@@ -1,0 +1,22 @@
+# Dependencias y builds
+node_modules/
+.next/
+.next-*/
+out/
+build/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+*.pem
+
+# Sistema y herramientas
+.DS_Store
+.claude/settings.local.json
+.claude/worktrees/
+

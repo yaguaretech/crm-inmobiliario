@@ -1,0 +1,125 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { api } from "./client";
+import type { Channel, ClientInput, ClientPatch, LeadPatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
+
+/** Data hooks over the typed client. Every call goes through the contract (openapi-v1.yaml). */
+
+export class ApiError extends Error {
+  constructor(public problem: Problem) {
+    super(problem.title);
+  }
+}
+
+async function unwrap<T>(p: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+  const { data, error, response } = await p;
+  if (error || !response.ok) {
+    const prob = (error as Problem | undefined) ?? { title: "Algo salió mal", status: response.status };
+    throw new ApiError(prob);
+  }
+  return data as T;
+}
+
+export const errorText = (e: unknown) => (e instanceof ApiError ? e.problem.title : "Algo salió mal. Probá de nuevo.");
+export const isStatus = (e: unknown, status: number) => e instanceof ApiError && e.problem.status === status;
+
+// ───────── session & organization ─────────
+
+export const useMe = (enabled = true) =>
+  useQuery({ queryKey: ["me"], queryFn: () => unwrap(api.GET("/me")), enabled, retry: false, staleTime: 5 * 60_000 });
+
+export const usePublicBranding = (slug: string | null) =>
+  useQuery({
+    queryKey: ["branding", slug],
+    queryFn: () => unwrap(api.GET("/public/organizations/{slug}/branding", { params: { path: { slug: slug! } } })),
+    enabled: !!slug,
+    retry: false,
+  });
+
+export const useHasModule = (key: ModuleKey) => {
+  const me = useMe();
+  return { loading: me.isLoading, enabled: !!me.data?.modules.some((m) => m.key === key) };
+};
+
+export const useStages = () => useQuery({ queryKey: ["stages"], queryFn: () => unwrap(api.GET("/stages")), staleTime: 5 * 60_000 });
+export const useAgents = () => useQuery({ queryKey: ["agents"], queryFn: () => unwrap(api.GET("/agents")), staleTime: 5 * 60_000 });
+
+// ───────── clients ─────────
+
+export const useClients = (q: string) =>
+  useQuery({ queryKey: ["clients", q], queryFn: () => unwrap(api.GET("/clients", { params: { query: q ? { q } : {} } })), placeholderData: (prev) => prev });
+
+export const useClient = (id: string) =>
+  useQuery({ queryKey: ["client", id], queryFn: () => unwrap(api.GET("/clients/{client_id}", { params: { path: { client_id: id } } })), retry: false });
+
+export function useCreateClient() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ClientInput) => unwrap(api.POST("/clients", { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["clients"] }),
+  });
+}
+
+export function useUpdateClient(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ClientPatch) => unwrap(api.PATCH("/clients/{client_id}", { params: { path: { client_id: id } }, body })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["clients"] });
+      qc.invalidateQueries({ queryKey: ["client", id] });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+    },
+  });
+}
+
+// ───────── leads ─────────
+
+export type LeadFilters = {
+  stage_id?: string;
+  agent_id?: string;
+  channel?: Channel;
+  development_id?: string;
+  unit_id?: string;
+  q?: string;
+};
+
+export const useLeads = (filters: LeadFilters) =>
+  useQuery({
+    queryKey: ["leads", filters],
+    queryFn: () => unwrap(api.GET("/leads", { params: { query: filters } })),
+    placeholderData: (prev) => prev,
+  });
+
+export const useLead = (id: string) =>
+  useQuery({ queryKey: ["lead", id], queryFn: () => unwrap(api.GET("/leads/{lead_id}", { params: { path: { lead_id: id } } })), retry: false });
+
+export function useUpdateLead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: LeadPatch }) => unwrap(api.PATCH("/leads/{lead_id}", { params: { path: { lead_id: id } }, body: patch })),
+    onSuccess: (lead) => {
+      qc.setQueryData(["lead", lead.id], lead);
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["client", lead.client.id] });
+      qc.invalidateQueries({ queryKey: ["clients"] });
+    },
+  });
+}
+
+// ───────── catalog ─────────
+
+export const useDevelopments = (q: string) =>
+  useQuery({ queryKey: ["developments", q], queryFn: () => unwrap(api.GET("/developments", { params: { query: q ? { q } : {} } })), placeholderData: (prev) => prev });
+
+export const useDevelopment = (id: string) =>
+  useQuery({ queryKey: ["development", id], queryFn: () => unwrap(api.GET("/developments/{development_id}", { params: { path: { development_id: id } } })), retry: false });
+
+export type UnitFilters = { development_id?: string; kind?: UnitKind; status?: UnitStatus; operation?: "venta" | "alquiler"; q?: string };
+
+export const useUnits = (filters: UnitFilters, enabled = true) =>
+  useQuery({ queryKey: ["units", filters], queryFn: () => unwrap(api.GET("/units", { params: { query: filters } })), enabled, placeholderData: (prev) => prev });
+
+export const useUnit = (id: string) =>
+  useQuery({ queryKey: ["unit", id], queryFn: () => unwrap(api.GET("/units/{unit_id}", { params: { path: { unit_id: id } } })), retry: false });

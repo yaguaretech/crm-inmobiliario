@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+/*
+  Product tokens. Neutral base shared by every organization; the organization's brand only
+  sets --brand / --brand-ink / --brand-accent at runtime (lib/tenant/theme.tsx), from
+  organizations.settings. Never hardcode a client's color in a component.
+*/
+:root {
+  --ground: #f3f3f1;
+  --surface: #ffffff;
+  --raised: #f7f7f5;
+  --active: #ebebe7;
+  --border: #e4e4df;
+  --rule: #efefeb;
+  --control: #cdcdc6;
+  --text: #1b1c1a;
+  --muted: #5c5e58;
+  --faint: #6c6e68;
+
+  --brand: #2f3a33;
+  --brand-ink: #ffffff;
+  --brand-accent: #2f3a33;
+  --brand-soft: color-mix(in srgb, var(--brand) 10%, white);
+
+  --positive: #1e7b4f;
+  --negative: #c4242a;
+  --warning: #92400e;
+  --pill-positive-bg: #dcfae5;
+  --pill-positive-ink: #04250e;
+  --pill-negative-bg: #ffedea;
+  --pill-negative-ink: #831c1e;
+  --pill-warning-bg: #fff4d6;
+  --pill-warning-ink: #7a3d0a;
+  --pill-info-bg: #e3edf9;
+  --pill-info-ink: #1d3f6e;
+  --pill-neutral-bg: #ebebe6;
+  --pill-neutral-ink: #3a3b37;
+
+  --sidebar-width: 232px;
+  --control-height: 34px;
+}
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-active: var(--active);
+  --color-border: var(--border);
+  --color-rule: var(--rule);
+  --color-control: var(--control);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-accent: var(--brand-accent);
+  --color-brand-soft: var(--brand-soft);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --radius-card: 10px;
+  --radius-control: 7px;
+  --text-small: 12.5px;
+  --text-body: 14px;
+  --text-section: 15px;
+  --text-title: 21px;
+}
+
+html,
+body {
+  background: var(--ground);
+  color: var(--text);
+  font-size: var(--text-body);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

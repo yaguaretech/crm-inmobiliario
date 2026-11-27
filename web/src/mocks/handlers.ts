@@ -1,0 +1,357 @@
+import { delay, http, HttpResponse } from "msw";
+
+import type {
+  ActiveModule,
+  Agent,
+  ClientInput,
+  ClientPatch,
+  ClientSummary,
+  Development,
+  Lead,
+  LeadInput,
+  LeadPatch,
+  ModuleKey,
+  PropertyRef,
+  Unit,
+} from "@/lib/api/types";
+
+import { db, newId, normalizePhone, nowIso, save } from "./db";
+import type { ClientRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
+
+/**
+ * Mock of the FastAPI backend, answering docs/api/openapi-v1.yaml with the same rules:
+ * - organization and role come from the token (`demo:<user_id>` here, Supabase JWT later);
+ * - everything is filtered by org_id, and another organization's row is a 404;
+ * - optional modules answer 404 when the organization does not have them on.
+ */
+export const API = "*/api/v1";
+
+const latency = async () => {
+  if (process.env.NODE_ENV !== "test") await delay(120 + Math.random() * 120);
+};
+
+export function problem(status: number, title: string, code: string, detail?: string) {
+  return HttpResponse.json(
+    { type: "about:blank", title, status, code, detail },
+    { status, headers: { "Content-Type": "application/problem+json" } },
+  );
+}
+
+const notFound = () => problem(404, "No lo encontramos", "not_found");
+
+type Ctx = { user: UserRecord; org: OrgRecord };
+
+/** What the FastAPI dependency will do with the JWT claims. */
+function context(request: Request): Ctx | null {
+  const header = request.headers.get("Authorization") ?? "";
+  const token = header.replace(/^Bearer\s+/i, "");
+  if (!token.startsWith("demo:")) return null;
+  const user = db().users.find((u) => u.id === token.slice(5));
+  const org = user && db().organizations.find((o) => o.id === user.org_id);
+  return user && org ? { user, org } : null;
+}
+
+type Handler = (args: { request: Request; params: Record<string, string>; ctx: Ctx }) => Promise<Response> | Response;
+
+/** Requires a session; every handler gets the tenant context. */
+const authed =
+  (fn: Handler) =>
+  async ({ request, params }: { request: Request; params: Record<string, string | readonly string[] | undefined> }) => {
+    await latency();
+    const ctx = context(request);
+    if (!ctx) return problem(401, "Tu sesión venció. Volvé a ingresar.", "unauthorized");
+    return fn({ request, params: params as Record<string, string>, ctx });
+  };
+
+const activeModules = (org_id: string): ActiveModule[] =>
+  db()
+    .organization_modules.filter((m) => m.org_id === org_id && m.enabled)
+    .map((m) => ({ key: m.key, config: m.config }));
+
+export const hasModule = (org_id: string, key: ModuleKey) => activeModules(org_id).some((m) => m.key === key);
+
+// ───────── shaping ─────────
+
+const toAgent = (u: UserRecord): Agent => ({ id: u.id, name: u.name, role: u.role });
+
+function propertyRef(org_id: string, l: Pick<LeadRecord, "unit_id" | "development_id">): PropertyRef | null {
+  if (l.unit_id) {
+    const u = db().units.find((x) => x.id === l.unit_id && x.org_id === org_id);
+    if (u) return { kind: "unit", id: u.id, label: u.title };
+  }
+  if (l.development_id) {
+    const d = db().developments.find((x) => x.id === l.development_id && x.org_id === org_id);
+    if (d) return { kind: "development", id: d.id, label: d.name };
+  }
+  return null;
+}
+
+function toLead(l: LeadRecord): Lead {
+  const c = db().clients.find((x) => x.id === l.client_id)!;
+  const agent = l.assigned_agent_id ? db().users.find((u) => u.id === l.assigned_agent_id) : undefined;
+  return {
+    id: l.id,
+    client: { id: c.id, name: c.name, phone: c.phone },
+    property: propertyRef(l.org_id, l),
+    channel: l.channel,
+    operation: l.operation,
+    stage_id: l.stage_id,
+    assigned_agent: agent ? toAgent(agent) : null,
+    created_via: l.created_via,
+    created_at: l.created_at,
+    updated_at: l.updated_at,
+    last_interaction_at: l.last_interaction_at,
+  };
+}
+
+const toClient = ({ org_id: _org, ...c }: ClientRecord) => c;
+const toUnit = ({ org_id: _org, ...u }: UnitRecord): Unit => u;
+
+function toClientSummary(c: ClientRecord): ClientSummary {
+  const leads = db().leads.filter((l) => l.client_id === c.id && l.org_id === c.org_id);
+  const closed = new Set(db().stages.filter((s) => s.org_id === c.org_id && s.kind !== "open").map((s) => s.id));
+  const last = leads.map((l) => l.last_interaction_at ?? l.created_at).sort().at(-1) ?? null;
+  return { ...toClient(c), lead_count: leads.length, open_lead_count: leads.filter((l) => !closed.has(l.stage_id)).length, last_activity_at: last };
+}
+
+function toDevelopment(org_id: string, d: { id: string; name: string; city: string; address: string | null; status: string | null; cover_url: string | null }): Development {
+  const units = db().units.filter((u) => u.org_id === org_id && u.development_id === d.id);
+  return { id: d.id, name: d.name, city: d.city, address: d.address, status: d.status, cover_url: d.cover_url, unit_count: units.length, available_count: units.filter((u) => u.status === "disponible").length };
+}
+
+const includes = (hay: string | null | undefined, q: string) => (hay ?? "").toLowerCase().includes(q.toLowerCase());
+
+const validChannel = new Set(["whatsapp", "instagram", "facebook", "web", "referido", "otro"]);
+const validOperation = new Set(["compra", "alquiler"]);
+
+// ───────── handlers ─────────
+
+export const handlers = [
+  http.get(`${API}/public/organizations/:slug/branding`, async ({ params }) => {
+    await latency();
+    const org = db().organizations.find((o) => o.slug === params.slug);
+    return org ? HttpResponse.json({ slug: org.slug, branding: org.branding }) : notFound();
+  }),
+
+  http.get(
+    `${API}/me`,
+    authed(({ ctx }) =>
+      HttpResponse.json({
+        user: { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.user.role },
+        organization: { id: ctx.org.id, slug: ctx.org.slug, name: ctx.org.name, branding: ctx.org.branding },
+        modules: activeModules(ctx.org.id),
+      }),
+    ),
+  ),
+
+  http.get(
+    `${API}/stages`,
+    authed(({ ctx }) =>
+      HttpResponse.json(
+        db()
+          .stages.filter((s) => s.org_id === ctx.org.id)
+          .sort((a, b) => a.position - b.position)
+          .map(({ org_id: _org, ...s }) => s),
+      ),
+    ),
+  ),
+
+  http.get(`${API}/agents`, authed(({ ctx }) => HttpResponse.json(db().users.filter((u) => u.org_id === ctx.org.id).map(toAgent)))),
+
+  // ── clients
+  http.get(
+    `${API}/clients`,
+    authed(({ request, ctx }) => {
+      const url = new URL(request.url);
+      const q = url.searchParams.get("q")?.trim();
+      const phone = url.searchParams.get("phone");
+      let rows = db().clients.filter((c) => c.org_id === ctx.org.id);
+      if (phone) rows = rows.filter((c) => normalizePhone(c.phone) === normalizePhone(phone));
+      if (q) rows = rows.filter((c) => includes(c.name, q) || includes(c.email, q) || normalizePhone(c.phone).includes(normalizePhone(q) || "~"));
+      return HttpResponse.json(rows.map(toClientSummary).sort((a, b) => (b.last_activity_at ?? "").localeCompare(a.last_activity_at ?? "")));
+    }),
+  ),
+
+  http.post(
+    `${API}/clients`,
+    authed(async ({ request, ctx }) => {
+      const body = (await request.json()) as ClientInput;
+      if (!body.name?.trim() || normalizePhone(body.phone ?? "").length < 6) return problem(422, "Completá nombre y un teléfono válido", "invalid");
+      const dup = db().clients.find((c) => c.org_id === ctx.org.id && normalizePhone(c.phone) === normalizePhone(body.phone));
+      if (dup) return problem(409, `Ya existe un cliente con ese teléfono: ${dup.name}`, "duplicate_phone", dup.id);
+      const row: ClientRecord = { id: newId("cli"), org_id: ctx.org.id, name: body.name.trim(), phone: body.phone.trim(), email: body.email ?? null, notes: body.notes ?? null, created_at: nowIso() };
+      db().clients.push(row);
+      save();
+      return HttpResponse.json(toClient(row), { status: 201 });
+    }),
+  ),
+
+  http.get(
+    `${API}/clients/:id`,
+    authed(({ params, ctx }) => {
+      const c = db().clients.find((x) => x.id === params.id && x.org_id === ctx.org.id);
+      if (!c) return notFound();
+      const leads = db().leads.filter((l) => l.client_id === c.id && l.org_id === ctx.org.id).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      return HttpResponse.json({ ...toClient(c), leads: leads.map(toLead) });
+    }),
+  ),
+
+  http.patch(
+    `${API}/clients/:id`,
+    authed(async ({ request, params, ctx }) => {
+      const c = db().clients.find((x) => x.id === params.id && x.org_id === ctx.org.id);
+      if (!c) return notFound();
+      const body = (await request.json()) as ClientPatch;
+      if (body.phone !== undefined) {
+        if (normalizePhone(body.phone).length < 6) return problem(422, "El teléfono no es válido", "invalid");
+        const dup = db().clients.find((x) => x.org_id === ctx.org.id && x.id !== c.id && normalizePhone(x.phone) === normalizePhone(body.phone!));
+        if (dup) return problem(409, `Ya existe un cliente con ese teléfono: ${dup.name}`, "duplicate_phone", dup.id);
+      }
+      if (body.name !== undefined && !body.name.trim()) return problem(422, "El nombre no puede quedar vacío", "invalid");
+      Object.assign(c, body);
+      save();
+      return HttpResponse.json(toClient(c));
+    }),
+  ),
+
+  // ── leads
+  http.get(
+    `${API}/leads`,
+    authed(({ request, ctx }) => {
+      const p = new URL(request.url).searchParams;
+      let rows = db().leads.filter((l) => l.org_id === ctx.org.id);
+      const stage = p.get("stage_id");
+      const agent = p.get("agent_id");
+      const channel = p.get("channel");
+      const dev = p.get("development_id");
+      const unit = p.get("unit_id");
+      const q = p.get("q")?.trim();
+      if (stage) rows = rows.filter((l) => l.stage_id === stage);
+      if (agent) rows = rows.filter((l) => (agent === "none" ? l.assigned_agent_id === null : l.assigned_agent_id === agent));
+      if (channel) rows = rows.filter((l) => l.channel === channel);
+      if (unit) rows = rows.filter((l) => l.unit_id === unit);
+      if (dev) {
+        const unitsOfDev = new Set(db().units.filter((u) => u.org_id === ctx.org.id && u.development_id === dev).map((u) => u.id));
+        rows = rows.filter((l) => l.development_id === dev || (l.unit_id !== null && unitsOfDev.has(l.unit_id)));
+      }
+      const leads = rows.map(toLead);
+      const filtered = q ? leads.filter((l) => includes(l.client.name, q) || normalizePhone(l.client.phone).includes(normalizePhone(q) || "~")) : leads;
+      return HttpResponse.json(filtered.sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
+    }),
+  ),
+
+  http.post(
+    `${API}/leads`,
+    authed(async ({ request, ctx }) => {
+      const body = (await request.json()) as LeadInput;
+      const org = ctx.org.id;
+      if (!db().clients.some((c) => c.id === body.client_id && c.org_id === org)) return notFound();
+      if (!validChannel.has(body.channel) || !validOperation.has(body.operation)) return problem(422, "Canal u operación inválidos", "invalid");
+      if (body.unit_id && !db().units.some((u) => u.id === body.unit_id && u.org_id === org)) return notFound();
+      if (body.development_id && !db().developments.some((d) => d.id === body.development_id && d.org_id === org)) return notFound();
+      const stages = db().stages.filter((s) => s.org_id === org).sort((a, b) => a.position - b.position);
+      const stage_id = body.stage_id ?? stages[0].id;
+      if (!stages.some((s) => s.id === stage_id)) return problem(422, "Etapa inválida", "invalid");
+      let assigned = body.assigned_agent_id ?? null;
+      if (ctx.user.role === "agent") assigned = ctx.user.id;
+      else if (assigned && !db().users.some((u) => u.id === assigned && u.org_id === org)) return problem(422, "Asesor inválido", "invalid");
+      const now = nowIso();
+      const row: LeadRecord = { id: newId("lead"), org_id: org, client_id: body.client_id, unit_id: body.unit_id ?? null, development_id: body.development_id ?? null, channel: body.channel, operation: body.operation, stage_id, assigned_agent_id: assigned, created_via: body.created_via ?? "formulario", created_at: now, updated_at: now, last_interaction_at: null };
+      db().leads.push(row);
+      save();
+      return HttpResponse.json(toLead(row), { status: 201 });
+    }),
+  ),
+
+  http.get(
+    `${API}/leads/:id`,
+    authed(({ params, ctx }) => {
+      const l = db().leads.find((x) => x.id === params.id && x.org_id === ctx.org.id);
+      return l ? HttpResponse.json(toLead(l)) : notFound();
+    }),
+  ),
+
+  http.patch(
+    `${API}/leads/:id`,
+    authed(async ({ request, params, ctx }) => {
+      const org = ctx.org.id;
+      const l = db().leads.find((x) => x.id === params.id && x.org_id === org);
+      if (!l) return notFound();
+      const body = (await request.json()) as LeadPatch;
+      const isAdmin = ctx.user.role === "admin";
+      if (!isAdmin && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés editar los leads que tenés asignados", "forbidden");
+      if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== l.assigned_agent_id) {
+        if (!isAdmin) return problem(403, "Solo un admin puede reasignar leads", "forbidden");
+        if (body.assigned_agent_id && !db().users.some((u) => u.id === body.assigned_agent_id && u.org_id === org)) return problem(422, "Asesor inválido", "invalid");
+      }
+      if (body.stage_id && !db().stages.some((s) => s.id === body.stage_id && s.org_id === org)) return problem(422, "Etapa inválida", "invalid");
+      if (body.channel && !validChannel.has(body.channel)) return problem(422, "Canal inválido", "invalid");
+      if (body.operation && !validOperation.has(body.operation)) return problem(422, "Operación inválida", "invalid");
+      if (body.unit_id && !db().units.some((u) => u.id === body.unit_id && u.org_id === org)) return notFound();
+      if (body.development_id && !db().developments.some((d) => d.id === body.development_id && d.org_id === org)) return notFound();
+      Object.assign(l, body, { updated_at: nowIso() });
+      save();
+      return HttpResponse.json(toLead(l));
+    }),
+  ),
+
+  // ── catalog
+  http.get(
+    `${API}/developments`,
+    authed(({ request, ctx }) => {
+      const p = new URL(request.url).searchParams;
+      const q = p.get("q")?.trim();
+      const city = p.get("city");
+      let rows = db().developments.filter((d) => d.org_id === ctx.org.id);
+      if (q) rows = rows.filter((d) => includes(d.name, q) || includes(d.city, q));
+      if (city) rows = rows.filter((d) => d.city === city);
+      return HttpResponse.json(rows.map((d) => toDevelopment(ctx.org.id, d)).sort((a, b) => a.name.localeCompare(b.name, "es")));
+    }),
+  ),
+
+  http.get(
+    `${API}/developments/:id`,
+    authed(({ params, ctx }) => {
+      const d = db().developments.find((x) => x.id === params.id && x.org_id === ctx.org.id);
+      if (!d) return notFound();
+      const closed = new Set(db().stages.filter((s) => s.org_id === ctx.org.id && s.kind !== "open").map((s) => s.id));
+      const unitIds = new Set(db().units.filter((u) => u.development_id === d.id).map((u) => u.id));
+      const open = db().leads.filter((l) => l.org_id === ctx.org.id && !closed.has(l.stage_id) && (l.development_id === d.id || (l.unit_id && unitIds.has(l.unit_id)))).length;
+      return HttpResponse.json({ ...toDevelopment(ctx.org.id, d), description: d.description, financing: d.financing, open_lead_count: open });
+    }),
+  ),
+
+  http.get(
+    `${API}/units`,
+    authed(({ request, ctx }) => {
+      const p = new URL(request.url).searchParams;
+      let rows = db().units.filter((u) => u.org_id === ctx.org.id);
+      const dev = p.get("development_id");
+      if (dev) rows = rows.filter((u) => (dev === "none" ? u.development_id === null : u.development_id === dev));
+      for (const key of ["kind", "status", "operation"] as const) {
+        const v = p.get(key);
+        if (v) rows = rows.filter((u) => u[key] === v);
+      }
+      const q = p.get("q")?.trim();
+      if (q) rows = rows.filter((u) => includes(u.title, q) || includes(u.code, q) || includes(u.city, q));
+      return HttpResponse.json(rows.map(toUnit));
+    }),
+  ),
+
+  http.get(
+    `${API}/units/:id`,
+    authed(({ params, ctx }) => {
+      const u = db().units.find((x) => x.id === params.id && x.org_id === ctx.org.id);
+      return u ? HttpResponse.json(toUnit(u)) : notFound();
+    }),
+  ),
+
+  // ── module: aguavista (Solari only)
+  http.get(
+    `${API}/modules/aguavista/plan`,
+    authed(({ ctx }) => {
+      const m = db().organization_modules.find((x) => x.org_id === ctx.org.id && x.key === "aguavista" && x.enabled);
+      return m ? HttpResponse.json(m.config) : notFound();
+    }),
+  ),
+];

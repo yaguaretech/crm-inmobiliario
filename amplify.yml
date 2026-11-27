@@ -1,0 +1,24 @@
+# AWS Amplify Hosting: la app vive en web/ (monorepo).
+# En la consola de Amplify, marcar «monorepo» con carpeta raíz «web».
+# Dominio: *.yaguaretech.net (comodín) → cada organización en su subdominio.
+version: 1
+applications:
+  - appRoot: web
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - nvm install 20 && nvm use 20
+            - corepack enable
+            - pnpm install --frozen-lockfile
+        build:
+          commands:
+            - pnpm run build
+      artifacts:
+        baseDirectory: .next
+        files:
+          - "**/*"
+      cache:
+        paths:
+          - node_modules/**/*
+          - .next/cache/**/*

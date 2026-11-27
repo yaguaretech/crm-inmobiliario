@@ -1,0 +1,480 @@
+openapi: 3.1.0
+info:
+  title: CRM inmobiliario — API v1
+  version: 0.1.0
+  description: |
+    Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
+
+    **Multi-tenant.** Cada request lleva el JWT de Supabase (`Authorization: Bearer`).
+    La organización y el rol salen de los claims `org_id` y `role` del token; nunca del
+    path, del body ni del subdominio. Todo lo que devuelve la API es de esa organización:
+    un recurso de otra organización responde **404** (no 403, para no revelar que existe).
+
+    **Módulos por organización.** Los módulos opcionales (`aguavista`, y a futuro `chatbot`,
+    `meta_inbox`, `public_lots`) se activan en `organization_modules`. Sus rutas responden
+    **404** si la organización no tiene el módulo activo.
+
+    **Errores** en `application/problem+json` (`Problem`).
+
+    Mientras la API no existe, el front responde este contrato con mocks (MSW) que
+    aplican las mismas reglas; ver `web/src/mocks/`.
+servers:
+  - url: /api/v1
+security:
+  - bearer: []
+
+tags:
+  - name: sesión
+  - name: organización
+  - name: clientes
+  - name: leads
+  - name: catálogo
+
+paths:
+  /public/organizations/{slug}/branding:
+    get:
+      tags: [organización]
+      operationId: getPublicBranding
+      summary: Marca de la organización para la pantalla de login (por subdominio). No requiere sesión.
+      security: []
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PublicBranding" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /me:
+    get:
+      tags: [sesión]
+      operationId: getMe
+      summary: Usuario actual, su organización, su marca y los módulos activos.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /stages:
+    get:
+      tags: [organización]
+      operationId: listStages
+      summary: Etapas del pipeline de la organización, en orden.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Stage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /agents:
+    get:
+      tags: [organización]
+      operationId: listAgents
+      summary: Asesores y admins de la organización (para asignar y filtrar).
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Agent" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /clients:
+    get:
+      tags: [clientes]
+      operationId: listClients
+      summary: Clientes de la organización. `q` busca por nombre, teléfono o email; `phone` busca duplicados exactos (normalizados).
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: phone, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ClientSummary" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [clientes]
+      operationId: createClient
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ClientInput" } } }
+      responses:
+        "201": { description: Creado, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
+        "409": { description: "Ya existe un cliente con ese teléfono en la organización (`code = duplicate_phone`; `detail` con el id)", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /clients/{client_id}:
+    parameters:
+      - { name: client_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [clientes]
+      operationId: getClient
+      summary: Ficha del cliente con todos sus leads.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ClientDetail" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [clientes]
+      operationId: updateClient
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ClientPatch" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Teléfono duplicado, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+
+  /leads:
+    get:
+      tags: [leads]
+      operationId: listLeads
+      summary: Leads de la organización con filtros. Todos los asesores ven todos los leads (supuesto a validar con Solari).
+      parameters:
+        - { name: stage_id, in: query, schema: { type: string } }
+        - { name: agent_id, in: query, schema: { type: string }, description: "`none` = sin asignar" }
+        - { name: channel, in: query, schema: { $ref: "#/components/schemas/Channel" } }
+        - { name: development_id, in: query, schema: { type: string } }
+        - { name: unit_id, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string }, description: Nombre o teléfono del cliente }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Lead" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [leads]
+      operationId: createLead
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LeadInput" } } }
+      responses:
+        "201": { description: Creado, content: { application/json: { schema: { $ref: "#/components/schemas/Lead" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /leads/{lead_id}:
+    parameters:
+      - { name: lead_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [leads]
+      operationId: getLead
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Lead" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [leads]
+      operationId: updateLead
+      summary: |
+        Cambio de etapa, operación, canal o inmueble. Un asesor solo edita los leads que tiene asignados (403).
+        Reasignar (`assigned_agent_id`) es solo para admin (403).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LeadPatch" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Lead" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /developments:
+    get:
+      tags: [catálogo]
+      operationId: listDevelopments
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: city, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Development" } } } }
+
+  /developments/{development_id}:
+    parameters:
+      - { name: development_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [catálogo]
+      operationId: getDevelopment
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DevelopmentDetail" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /units:
+    get:
+      tags: [catálogo]
+      operationId: listUnits
+      summary: Unidades (de un desarrollo o reventas sueltas).
+      parameters:
+        - { name: development_id, in: query, schema: { type: string }, description: "`none` = unidades sin desarrollo (reventas)" }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/UnitKind" } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/UnitStatus" } }
+        - { name: operation, in: query, schema: { type: string, enum: [venta, alquiler] } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Unit" } } } }
+
+  /units/{unit_id}:
+    parameters:
+      - { name: unit_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [catálogo]
+      operationId: getUnit
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Unit" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /modules/aguavista/plan:
+    get:
+      tags: [catálogo]
+      operationId: getAguavistaPlan
+      summary: Módulo `aguavista` (solo Solari). Config del master plan. Responde 404 si el módulo no está activo.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AguavistaPlan" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  responses:
+    Unauthorized: { description: Sin sesión, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    Forbidden: { description: El rol no puede hacer esta acción, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    NotFound: { description: No existe en esta organización (o el módulo no está activo), content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    Invalid: { description: Datos inválidos, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+
+  schemas:
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type: { type: string }
+        title: { type: string, description: Mensaje para mostrar al usuario, en español }
+        status: { type: integer }
+        code: { type: string, description: "Código estable: unauthorized, forbidden, not_found, invalid, duplicate_phone" }
+        detail: { type: string }
+
+    Role: { type: string, enum: [admin, agent], description: "superadmin (Yaguaretech) no usa esta API de cliente" }
+    Channel: { type: string, enum: [whatsapp, instagram, facebook, web, referido, otro] }
+    Operation: { type: string, enum: [compra, alquiler] }
+    CreatedVia: { type: string, enum: [formulario, ia, import] }
+    UnitKind: { type: string, enum: [lote, casa, departamento, duplex, monoambiente, local, oficina, deposito] }
+    UnitStatus: { type: string, enum: [disponible, reservado, vendido] }
+    ModuleKey: { type: string, enum: [aguavista, chatbot, meta_inbox, public_lots] }
+
+    Branding:
+      type: object
+      required: [display_name, primary, primary_ink]
+      properties:
+        display_name: { type: string }
+        logo_url: { type: [string, "null"] }
+        primary: { type: string, description: "Color de acción (hex)" }
+        primary_ink: { type: string, description: "Texto sobre primary (hex)" }
+        accent: { type: [string, "null"] }
+
+    PublicBranding:
+      type: object
+      required: [slug, branding]
+      properties:
+        slug: { type: string }
+        branding: { $ref: "#/components/schemas/Branding" }
+
+    Organization:
+      type: object
+      required: [id, slug, name, branding]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        branding: { $ref: "#/components/schemas/Branding" }
+
+    ActiveModule:
+      type: object
+      required: [key, config]
+      properties:
+        key: { $ref: "#/components/schemas/ModuleKey" }
+        config: { type: object, additionalProperties: true, description: Config pública del módulo }
+
+    Me:
+      type: object
+      required: [user, organization, modules]
+      properties:
+        user:
+          type: object
+          required: [id, name, email, role]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            email: { type: string, format: email }
+            role: { $ref: "#/components/schemas/Role" }
+        organization: { $ref: "#/components/schemas/Organization" }
+        modules: { type: array, items: { $ref: "#/components/schemas/ActiveModule" } }
+
+    Stage:
+      type: object
+      required: [id, name, position, kind]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        position: { type: integer }
+        kind: { type: string, enum: [open, won, lost], description: "won/lost cierran el lead" }
+
+    Agent:
+      type: object
+      required: [id, name, role]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+
+    ClientInput:
+      type: object
+      required: [name, phone]
+      properties:
+        name: { type: string, minLength: 1 }
+        phone: { type: string, minLength: 6, description: "Se normaliza a E.164 para detectar duplicados" }
+        email: { type: [string, "null"], format: email }
+        notes: { type: [string, "null"] }
+
+    ClientPatch:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        phone: { type: string, minLength: 6 }
+        email: { type: [string, "null"], format: email }
+        notes: { type: [string, "null"] }
+
+    Client:
+      allOf:
+        - $ref: "#/components/schemas/ClientInput"
+        - type: object
+          required: [id, created_at]
+          properties:
+            id: { type: string, format: uuid }
+            created_at: { type: string, format: date-time }
+
+    ClientSummary:
+      allOf:
+        - $ref: "#/components/schemas/Client"
+        - type: object
+          required: [lead_count, open_lead_count, last_activity_at]
+          properties:
+            lead_count: { type: integer }
+            open_lead_count: { type: integer }
+            last_activity_at: { type: [string, "null"], format: date-time }
+
+    ClientDetail:
+      allOf:
+        - $ref: "#/components/schemas/Client"
+        - type: object
+          required: [leads]
+          properties:
+            leads: { type: array, items: { $ref: "#/components/schemas/Lead" } }
+
+    PropertyRef:
+      type: object
+      description: Inmueble de interés. Un lead puede no tener inmueble todavía.
+      required: [kind, id, label]
+      properties:
+        kind: { type: string, enum: [unit, development] }
+        id: { type: string }
+        label: { type: string }
+
+    LeadInput:
+      type: object
+      required: [client_id, channel, operation]
+      properties:
+        client_id: { type: string, format: uuid }
+        unit_id: { type: [string, "null"] }
+        development_id: { type: [string, "null"] }
+        channel: { $ref: "#/components/schemas/Channel" }
+        operation: { $ref: "#/components/schemas/Operation" }
+        stage_id: { type: [string, "null"], description: Si se omite, la primera etapa }
+        assigned_agent_id: { type: [string, "null"], description: "Asesor: siempre queda asignado a sí mismo" }
+        created_via: { $ref: "#/components/schemas/CreatedVia" }
+
+    LeadPatch:
+      type: object
+      properties:
+        stage_id: { type: string }
+        assigned_agent_id: { type: [string, "null"] }
+        unit_id: { type: [string, "null"] }
+        development_id: { type: [string, "null"] }
+        channel: { $ref: "#/components/schemas/Channel" }
+        operation: { $ref: "#/components/schemas/Operation" }
+
+    Lead:
+      type: object
+      required: [id, client, property, channel, operation, stage_id, assigned_agent, created_via, created_at, updated_at, last_interaction_at]
+      properties:
+        id: { type: string, format: uuid }
+        client:
+          type: object
+          required: [id, name, phone]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            phone: { type: string }
+        property: { oneOf: [{ $ref: "#/components/schemas/PropertyRef" }, { type: "null" }] }
+        channel: { $ref: "#/components/schemas/Channel" }
+        operation: { $ref: "#/components/schemas/Operation" }
+        stage_id: { type: string }
+        assigned_agent: { oneOf: [{ $ref: "#/components/schemas/Agent" }, { type: "null" }] }
+        created_via: { $ref: "#/components/schemas/CreatedVia" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        last_interaction_at: { type: [string, "null"], format: date-time }
+
+    Development:
+      type: object
+      required: [id, name, city, unit_count, available_count]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        city: { type: string }
+        address: { type: [string, "null"] }
+        status: { type: [string, "null"], description: "Estado de obra, texto libre" }
+        cover_url: { type: [string, "null"] }
+        unit_count: { type: integer }
+        available_count: { type: integer }
+
+    DevelopmentDetail:
+      allOf:
+        - $ref: "#/components/schemas/Development"
+        - type: object
+          required: [description, open_lead_count]
+          properties:
+            description: { type: string }
+            financing: { type: [string, "null"] }
+            open_lead_count: { type: integer }
+
+    Unit:
+      type: object
+      required: [id, code, title, kind, operation, status, city, price, currency, development_id]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        title: { type: string }
+        kind: { $ref: "#/components/schemas/UnitKind" }
+        operation: { type: string, enum: [venta, alquiler] }
+        status: { $ref: "#/components/schemas/UnitStatus" }
+        city: { type: string }
+        area_m2: { type: [number, "null"] }
+        price: { type: [number, "null"] }
+        currency: { type: string, enum: [USD, PYG, ARS] }
+        development_id: { type: [string, "null"] }
+        cover_url: { type: [string, "null"] }
+
+    AguavistaPlan:
+      type: object
+      required: [development_id, image_url, financing_plans]
+      properties:
+        development_id: { type: string }
+        image_url: { type: string }
+        financing_plans:
+          type: array
+          items:
+            type: object
+            required: [id, name, down_payment_pct, installments, discount_pct, annual_rate_pct]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              down_payment_pct: { type: number }
+              installments: { type: integer }
+              discount_pct: { type: number }
+              annual_rate_pct: { type: number }
