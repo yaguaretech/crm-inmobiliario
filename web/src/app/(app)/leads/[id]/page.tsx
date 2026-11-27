@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { StagePill, isStale } from "@/components/domain/leads";
+import { StagePill, StageTrack, isStale } from "@/components/domain/leads";
 import { Card, CardHeader, EmptyState, ErrorBox, Facts, Field, PageHeader, Pill, Select, Spinner } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
 import { errorText, isStatus, useAgents, useLead, useMe, useStages, useUpdateLead } from "@/lib/api/queries";
@@ -53,7 +53,7 @@ export default function LeadPage() {
           </span>
         }
         actions={
-          <a className="inline-flex h-[var(--control-height)] items-center gap-1.5 rounded-control border border-control bg-surface px-3 text-[13.5px] font-medium hover:bg-raised" href={`https://wa.me/${l.client.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">
+          <a className="inline-flex h-[var(--control-height)] items-center gap-1.5 press rounded-control border border-control bg-surface px-3 text-[13.5px] font-medium transition-colors hover:bg-raised" href={`https://wa.me/${l.client.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">
             <Icon name="phone" /> WhatsApp
           </a>
         }
@@ -63,7 +63,14 @@ export default function LeadPage() {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
-          <Card>
+          <Card className="anim-rise">
+            <CardHeader title="Recorrido" subtitle={canEdit ? "Tocá una etapa para mover el lead." : undefined} />
+            <div className="px-4 pb-4 pt-5">
+              <StageTrack stages={stages.data} currentId={l.stage_id} disabled={!canEdit || update.isPending} onPick={(id) => save({ stage_id: id })} />
+            </div>
+          </Card>
+
+          <Card className="anim-rise" style={{ ["--i" as string]: 1 }}>
             <CardHeader title="Seguimiento" subtitle={canEdit ? undefined : "Solo lectura: este lead está asignado a otro asesor."} />
             <div className="grid gap-4 p-4 sm:grid-cols-2">
               <Field label="Etapa">
@@ -103,14 +110,14 @@ export default function LeadPage() {
             </div>
           </Card>
 
-          <Card>
+          <Card className="anim-rise" style={{ ["--i" as string]: 2 }}>
             <CardHeader title="Interacciones" subtitle="Notas, llamadas, visitas, presupuestos y financiación." />
             <EmptyState title="Llega en el Sprint 02">Acá se va a registrar todo lo que pasa con el lead, con autor y fecha.</EmptyState>
           </Card>
         </div>
 
         <div className="space-y-5">
-          <Card>
+          <Card className="anim-rise" style={{ ["--i" as string]: 1 }}>
             <CardHeader title="Cliente" action={<Link href={`/clientes/${l.client.id}`} className="text-small text-brand-text hover:underline">Ver ficha</Link>} />
             <div className="p-4">
               <Facts
@@ -121,7 +128,7 @@ export default function LeadPage() {
               />
             </div>
           </Card>
-          <Card>
+          <Card className="anim-rise" style={{ ["--i" as string]: 2 }}>
             <CardHeader title="Datos del lead" />
             <div className="p-4">
               <Facts

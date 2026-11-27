@@ -31,6 +31,7 @@
   --positive: #1e7b4f;
   --negative: #c4242a;
   --warning: #92400e;
+  --reserved: #d99a1e;
   --pill-positive-bg: #dcfae5;
   --pill-positive-ink: #04250e;
   --pill-negative-bg: #ffedea;
@@ -44,6 +45,14 @@
 
   --sidebar-width: 232px;
   --control-height: 34px;
+
+  /* Motion: one rhythm for the whole product. Exits run at ~65% of entrances. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 140ms;
+  --dur: 220ms;
+  --dur-slow: 420ms;
+  --stagger: 38ms;
 }
 
 @theme inline {
@@ -95,11 +104,261 @@ body {
   outline-offset: 2px;
 }
 
+/* ---------- browser surfaces, from the tenant palette ---------- */
+::selection {
+  background: var(--brand-soft);
+  color: var(--text);
+}
+input,
+textarea {
+  caret-color: var(--brand-text);
+}
+html {
+  scrollbar-color: var(--control) transparent;
+}
+a {
+  text-underline-offset: 3px;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- motion vocabulary ---------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.28);
+  }
+}
+@keyframes land {
+  0% {
+    transform: scale(0.94);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 70%, transparent);
+  }
+  45% {
+    transform: scale(1.015);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand) 35%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 0%, transparent);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes march {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+}
+@keyframes floor-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scaleY(0.6);
+  }
+}
+@keyframes ken {
+  from {
+    transform: scale(1.08);
+  }
+}
+
+/* A route change: the new screen arrives, it does not pop. */
+.anim-page {
+  animation: rise var(--dur-slow) var(--ease-out) both;
+}
+/* Items of a list that appears as a list. Set --i per item; the delay is capped. */
+.anim-rise {
+  animation: rise var(--dur-slow) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), 12) * var(--stagger));
+}
+.anim-fade {
+  animation: fade var(--dur) var(--ease-out) backwards;
+}
+.anim-slide {
+  animation: slide-in var(--dur-slow) var(--ease-out) backwards;
+}
+.anim-pop {
+  display: inline-block;
+  animation: pop 360ms var(--ease-out);
+}
+.anim-land {
+  animation: land 620ms var(--ease-out);
+}
+.anim-grow {
+  transform-origin: left center;
+  animation: grow-x 700ms var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), 12) * var(--stagger) + 160ms);
+}
+.anim-ken {
+  animation: ken 1.6s var(--ease-out) both;
+}
+
+/* Loading placeholder that keeps the shape of what is coming. */
+.skeleton {
+  border-radius: var(--radius-control);
+  background: linear-gradient(90deg, var(--active) 0%, var(--raised) 50%, var(--active) 100%) 0 0 / 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+/* Lift on hover for things that open something (cards, rows with media). */
+.lift {
+  transition:
+    transform var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out),
+    border-color var(--dur-fast) linear;
+}
+.lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px -8px rgb(20 20 18 / 0.22);
+}
+.lift:active {
+  transform: translateY(0) scale(0.99);
+  transition-duration: var(--dur-fast);
+}
+.press {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.press:active {
+  transform: scale(0.97);
+}
+
+/* Photo inside a card: slow push-in on hover. */
+.zoom-media {
+  overflow: hidden;
+}
+.zoom-media img {
+  transition: transform 700ms var(--ease-out);
+}
+.group:hover .zoom-media img {
+  transform: scale(1.045);
+}
+
+/* Master plan (module aguavista). */
+.mp-lot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    fill 360ms var(--ease-out),
+    fill-opacity var(--dur) var(--ease-out),
+    stroke-width var(--dur-fast) linear;
+}
+.mp-lot:hover {
+  fill-opacity: 0.95;
+  stroke-width: 2.5;
+}
+.mp-enter .mp-lot {
+  animation: settle 520ms var(--ease-out) backwards;
+  animation-delay: var(--d, 0ms);
+}
+.mp-march {
+  animation: march 900ms linear infinite;
+}
+
+/* Login: the plat drawing itself. */
+.plat-line {
+  stroke-dasharray: var(--len, 600);
+  stroke-dashoffset: var(--len, 600);
+  animation: draw 1.4s var(--ease-in-out) forwards;
+  animation-delay: var(--d, 0ms);
+}
+.plat-lot {
+  animation: fade 600ms var(--ease-out) backwards;
+  animation-delay: var(--d, 0ms);
+}
+
+/* Availability: the stock rises row by row from the ground. */
+.floor {
+  transform-origin: bottom center;
+  animation: floor-rise 520ms var(--ease-out) backwards;
+  animation-delay: calc(var(--f, 0) * 70ms);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  /* Keep state feedback (colour, opacity), drop travel and loops. */
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
+  .plat-line {
+    stroke-dashoffset: 0;
+  }
+  .lift:hover {
+    transform: none;
+  }
+}
+
+/* Overlays open from where they come from. */
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.drawer-in {
+  animation: drawer-in 320ms var(--ease-out);
+}
+.menu-in {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, bottom left);
+  animation: menu-in 180ms var(--ease-out);
+}
+
+/* Current step of the pipeline: one ping when it becomes current. */
+@keyframes ping-once {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 65%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 12px color-mix(in srgb, var(--brand) 0%, transparent);
+  }
+}
+.track-ping {
+  animation: ping-once 900ms var(--ease-out) 2;
 }

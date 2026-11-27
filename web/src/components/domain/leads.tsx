@@ -26,7 +26,30 @@ export function isStale(lead: Lead, stage: Stage | undefined, now = Date.now()) 
   return d !== null && d >= STALE_DAYS;
 }
 
-export function LeadCard({ lead, stage, draggable, onDragStart }: { lead: Lead; stage?: Stage; draggable?: boolean; onDragStart?: () => void }) {
+export function LeadCard({
+  lead,
+  stage,
+  draggable,
+  dragging,
+  landed,
+  index = 0,
+  enter,
+  onDragStart,
+  onDragEnd,
+}: {
+  lead: Lead;
+  stage?: Stage;
+  draggable?: boolean;
+  /** This card is the one being dragged. */
+  dragging?: boolean;
+  /** This card was just dropped in its column. */
+  landed?: boolean;
+  /** Position in the column, for the first stagger. */
+  index?: number;
+  enter?: boolean;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
+}) {
   const stale = isStale(lead, stage);
   return (
     <Link
@@ -37,7 +60,14 @@ export function LeadCard({ lead, stage, draggable, onDragStart }: { lead: Lead; 
         e.dataTransfer.effectAllowed = "move";
         onDragStart?.();
       }}
-      className={cn("block rounded-control border border-border bg-surface p-2.5 hover:border-control", draggable && "cursor-grab active:cursor-grabbing")}
+      onDragEnd={() => onDragEnd?.()}
+      style={{ ["--i" as string]: index }}
+      className={cn(
+        "lift block rounded-control border border-border bg-surface p-2.5 hover:border-control",
+        draggable && "cursor-grab active:cursor-grabbing",
+        dragging && "scale-[0.97] opacity-40",
+        landed ? "anim-land" : enter && "anim-rise",
+      )}
     >
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 truncate font-medium">{lead.client.name}</p>
@@ -53,6 +83,22 @@ export function LeadCard({ lead, stage, draggable, onDragStart }: { lead: Lead; 
         </span>
       </div>
     </Link>
+  );
+}
+
+/** Board-shaped placeholder while leads load. */
+export function BoardSkeleton({ columns = 5 }: { columns?: number }) {
+  return (
+    <div role="status" aria-label="Cargando leads" className="flex gap-3 overflow-hidden">
+      {Array.from({ length: columns }, (_, c) => (
+        <div key={c} className="flex w-[248px] flex-none flex-col gap-2 rounded-card border border-border bg-raised p-2">
+          <div className="skeleton mx-1 my-1.5 h-5 w-24 rounded-full" />
+          {Array.from({ length: 3 - (c % 3) }, (_, i) => (
+            <div key={i} className="skeleton h-[74px]" style={{ animationDelay: `${(c + i) * 90}ms` }} />
+          ))}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -132,4 +178,63 @@ export function filtersToQuery(f: LeadFilters): string {
   for (const [k, v] of Object.entries(f)) if (v) p.set(k, String(v));
   const s = p.toString();
   return s ? `?${s}` : "";
+}
+
+/**
+ * The pipeline as a track: open stages in order, then the win. The fill slides to the
+ * current stage when it changes; a lost lead shows the track empty with its reason.
+ */
+export function StageTrack({ stages, currentId, onPick, disabled }: { stages: Stage[]; currentId: string; onPick?: (id: string) => void; disabled?: boolean }) {
+  const path = [...stages].filter((s) => s.kind !== "lost").sort((a, b) => (a.kind === "won" ? 1 : 0) - (b.kind === "won" ? 1 : 0) || a.position - b.position);
+  const lost = stages.find((s) => s.kind === "lost");
+  const idx = path.findIndex((s) => s.id === currentId);
+  const isLost = lost?.id === currentId;
+  const ratio = idx <= 0 ? 0 : idx / (path.length - 1);
+
+  return (
+    <div className="-mx-1 overflow-x-auto px-1 pb-1">
+      <ol className="relative grid min-w-[440px]" style={{ gridTemplateColumns: `repeat(${path.length}, minmax(0, 1fr))` }}>
+        {/* Track and fill run between the first and last dot centers. */}
+        <span aria-hidden className="absolute top-[11px] h-[3px] rounded-full bg-active" style={{ left: `${50 / path.length}%`, right: `${50 / path.length}%` }}>
+          <span
+            className={cn("absolute inset-0 origin-left rounded-full transition-transform duration-700 ease-[var(--ease-out)]", path[idx]?.kind === "won" ? "bg-positive" : "bg-brand")}
+            style={{ transform: `scaleX(${isLost ? 0 : ratio})` }}
+          />
+        </span>
+        {path.map((s, i) => {
+          const done = !isLost && i < idx;
+          const current = !isLost && i === idx;
+          const won = s.kind === "won";
+          return (
+            <li key={s.id} className="relative flex flex-col items-center gap-1.5 text-center">
+              <button
+                type="button"
+                disabled={disabled || current}
+                onClick={() => onPick?.(s.id)}
+                aria-current={current ? "step" : undefined}
+                aria-label={`Pasar a ${s.name}`}
+                className={cn(
+                  "press relative z-10 grid size-[25px] place-items-center rounded-full border-2 transition-[background-color,border-color,transform] duration-300 ease-[var(--ease-out)] enabled:hover:scale-110 disabled:cursor-default",
+                  current ? (won ? "border-positive bg-positive text-white" : "border-brand bg-brand text-brand-ink") : done ? "border-brand bg-brand text-brand-ink" : "border-control bg-surface text-faint",
+                )}
+              >
+                {current && <span key={currentId} aria-hidden className="track-ping absolute inset-0 rounded-full" />}
+                {done ? (
+                  <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                    <path d="M2.5 6.2 5 8.5l4.5-5" />
+                  </svg>
+                ) : (
+                  <span className="text-[11px] font-semibold">{i + 1}</span>
+                )}
+              </button>
+              <span className={cn("max-w-[11ch] text-[12px] leading-tight transition-colors duration-300", current ? "font-semibold text-text" : done ? "text-muted" : "text-faint")}>{s.name}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {isLost && lost && (
+        <p className="anim-fade mt-3 text-small font-medium text-negative">Lead {lost.name.toLowerCase()}: quedó fuera del recorrido.</p>
+      )}
+    </div>
+  );
 }

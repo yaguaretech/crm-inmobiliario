@@ -61,28 +61,39 @@ function Developments({ q }: { q: string }) {
     );
   return (
     <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {devs.data.map((d) => (
-        <li key={d.id}>
-          <Link href={`/catalogo/${d.id}`} className="flex h-full flex-col overflow-hidden rounded-card border border-border bg-surface hover:border-control">
+      {devs.data.map((d, i) => (
+        <li key={d.id} className="anim-rise" style={{ ["--i" as string]: i }}>
+          <Link href={`/catalogo/${d.id}`} className="lift group flex h-full flex-col overflow-hidden rounded-card border border-border bg-surface hover:border-control">
             {d.cover_url && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={d.cover_url} alt="" className="aspect-[16/7] w-full object-cover" />
+              <span className="zoom-media block">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={d.cover_url} alt="" loading="lazy" className="aspect-[16/7] w-full object-cover" />
+              </span>
             )}
             <span className="flex flex-1 flex-col gap-1 p-4">
-            <span className="font-semibold">{d.name}</span>
-            <span className="text-small text-muted">
-              {d.city}
-              {d.status ? ` · ${d.status}` : ""}
-            </span>
-            <span className="mt-auto pt-3 text-small">
-              {d.unit_count > 0 ? (
-                <>
-                  <strong className="font-medium">{d.available_count}</strong> disponibles de {d.unit_count} unidades
-                </>
-              ) : (
-                <span className="text-faint">Sin unidades cargadas</span>
-              )}
-            </span>
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-semibold">{d.name}</span>
+                <Icon name="arrow" size={15} className="-translate-x-1 text-brand-text opacity-0 transition-[opacity,transform] duration-200 ease-[var(--ease-out)] group-hover:translate-x-0 group-hover:opacity-100" />
+              </span>
+              <span className="text-small text-muted">
+                {d.city}
+                {d.status ? ` · ${d.status}` : ""}
+              </span>
+              <span className="mt-auto space-y-1.5 pt-3 text-small">
+                {d.unit_count > 0 ? (
+                  <>
+                    <span className="block">
+                      <strong className="tabular font-medium">{d.available_count}</strong> disponibles de {d.unit_count} unidades
+                    </span>
+                    {/* Availability as a bar: the share still on sale. */}
+                    <span aria-hidden className="block h-1 overflow-hidden rounded-full bg-active">
+                      <span className="anim-grow block h-full rounded-full bg-[var(--positive)]" style={{ width: `${(d.available_count / d.unit_count) * 100}%`, ["--i" as string]: i }} />
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-faint">Sin unidades cargadas</span>
+                )}
+              </span>
             </span>
           </Link>
         </li>

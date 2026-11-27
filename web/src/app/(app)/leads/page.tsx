@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
-import { filtersFromParams, filtersToQuery, LeadCard, LeadFiltersBar, StagePill, isStale } from "@/components/domain/leads";
+import { BoardSkeleton, filtersFromParams, filtersToQuery, LeadCard, LeadFiltersBar, StagePill, isStale } from "@/components/domain/leads";
 import { Avatar, Card, EmptyState, ErrorBox, PageHeader, Pill, Spinner } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
 import { errorText, useAgents, useDevelopments, useLeads, useMe, useStages, useUpdateLead, type LeadFilters } from "@/lib/api/queries";
 import type { Lead, Stage } from "@/lib/api/types";
 import { ago, CHANNEL_LABEL, cn } from "@/lib/format";
+import { useFirstMount } from "@/lib/motion";
 
 type View = "board" | "list";
 
@@ -60,7 +61,7 @@ function LeadsPage() {
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => setView(v)}
-                className={cn("flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[13px]", view === v ? "bg-brand-soft font-medium text-brand-text" : "text-muted hover:text-text")}
+                className={cn("press flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[13px] transition-colors duration-200", view === v ? "bg-brand-soft font-medium text-brand-text" : "text-muted hover:text-text")}
               >
                 <Icon name={icon} size={14} /> {label}
               </button>
@@ -74,7 +75,7 @@ function LeadsPage() {
       {leads.error ? (
         <ErrorBox>{errorText(leads.error)}</ErrorBox>
       ) : !leads.data || !stages.data || !me.data ? (
-        <Spinner />
+        view === "board" ? <BoardSkeleton /> : <Spinner />
       ) : view === "board" ? (
         <Board leads={leads.data} stages={stages.data} userId={me.data.user.id} isAdmin={me.data.user.role === "admin"} />
       ) : (
@@ -86,16 +87,45 @@ function LeadsPage() {
 
 function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stage[]; userId: string; isAdmin: boolean }) {
   const update = useUpdateLead();
+  const enter = useFirstMount();
   const [over, setOver] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  // Optimistic stage while the PATCH runs, so the card lands where it was dropped.
+  const [moved, setMoved] = useState<Record<string, string>>({});
+  const [landed, setLanded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canMove = (l: Lead) => isAdmin || l.assigned_agent?.id === userId;
+  const stageOf = (l: Lead) => moved[l.id] ?? l.stage_id;
+
+  useEffect(() => {
+    if (!landed) return;
+    const t = setTimeout(() => setLanded(null), 700);
+    return () => clearTimeout(t);
+  }, [landed]);
 
   const drop = (stageId: string, leadId: string) => {
     setOver(null);
+    setDragging(null);
     const lead = leads.find((l) => l.id === leadId);
-    if (!lead || lead.stage_id === stageId) return;
+    if (!lead || stageOf(lead) === stageId) return;
     setError(null);
-    update.mutate({ id: leadId, patch: { stage_id: stageId } }, { onError: (e) => setError(errorText(e)) });
+    setMoved((m) => ({ ...m, [leadId]: stageId }));
+    setLanded(leadId);
+    const forget = () =>
+      setMoved((m) => {
+        const { [leadId]: _, ...rest } = m;
+        return rest;
+      });
+    update.mutate(
+      { id: leadId, patch: { stage_id: stageId } },
+      {
+        onSuccess: forget,
+        onError: (e) => {
+          forget();
+          setError(errorText(e));
+        },
+      },
+    );
   };
 
   return (
@@ -104,8 +134,9 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
       <p className="text-small text-faint">Arrastrá una tarjeta para cambiarla de etapa.{!isAdmin && " Podés mover solo los leads que tenés asignados."}</p>
       <div className="-mx-4 overflow-x-auto px-4 pb-2 md:-mx-7 md:px-7">
         <div className="flex min-w-max gap-3">
-          {stages.map((s) => {
-            const items = leads.filter((l) => l.stage_id === s.id);
+          {stages.map((s, col) => {
+            const items = leads.filter((l) => stageOf(l) === s.id);
+            const isOver = over === s.id;
             return (
               <section
                 key={s.id}
@@ -114,22 +145,47 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
                   e.preventDefault();
                   setOver(s.id);
                 }}
-                onDragLeave={() => setOver((o) => (o === s.id ? null : o))}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver((o) => (o === s.id ? null : o));
+                }}
                 onDrop={(e) => {
                   e.preventDefault();
                   drop(s.id, e.dataTransfer.getData("text/plain"));
                 }}
-                className={cn("flex w-[248px] flex-col rounded-card border bg-raised", over === s.id ? "border-brand" : "border-border")}
+                className={cn(
+                  "flex w-[248px] flex-col rounded-card border transition-[background-color,border-color,transform] duration-200 ease-[var(--ease-out)]",
+                  isOver ? "-translate-y-0.5 border-brand bg-brand-soft" : "border-border bg-raised",
+                )}
               >
                 <header className="flex items-center justify-between px-3 py-2.5">
                   <StagePill stage={s} />
-                  <span className="text-small text-muted">{items.length}</span>
+                  <span key={items.length} className={cn("tabular text-small text-muted", !enter && "anim-pop")}>
+                    {items.length}
+                  </span>
                 </header>
                 <div className="flex min-h-24 flex-col gap-2 px-2 pb-2">
-                  {items.map((l) => (
-                    <LeadCard key={l.id} lead={l} stage={s} draggable={canMove(l)} />
+                  {items.map((l, i) => (
+                    <LeadCard
+                      key={l.id}
+                      lead={l}
+                      stage={s}
+                      index={col * 2 + i}
+                      enter={enter}
+                      landed={landed === l.id}
+                      dragging={dragging === l.id}
+                      draggable={canMove(l)}
+                      onDragStart={() => setDragging(l.id)}
+                      onDragEnd={() => {
+                        setDragging(null);
+                        setOver(null);
+                      }}
+                    />
                   ))}
-                  {items.length === 0 && <p className="px-1 py-4 text-center text-small text-faint">Sin leads</p>}
+                  {isOver && dragging && stageOf(leads.find((l) => l.id === dragging)!) !== s.id ? (
+                    <div aria-hidden className="anim-fade h-14 rounded-control border-2 border-dashed border-brand-text/40" />
+                  ) : (
+                    items.length === 0 && <p className="px-1 py-4 text-center text-small text-faint">Sin leads</p>
+                  )}
                 </div>
               </section>
             );
@@ -161,10 +217,10 @@ function LeadTable({ leads, stageById }: { leads: Lead[]; stageById: Map<string,
           </tr>
         </thead>
         <tbody>
-          {leads.map((l) => {
+          {leads.map((l, i) => {
             const st = stageById.get(l.stage_id);
             return (
-              <tr key={l.id} className="border-b border-rule last:border-0 hover:bg-raised">
+              <tr key={l.id} style={{ ["--i" as string]: i }} className="anim-rise border-b border-rule transition-colors duration-150 last:border-0 hover:bg-raised">
                 <td className="px-4 py-2.5">
                   <Link href={`/leads/${l.id}`} className="font-medium hover:underline">
                     {l.client.name}

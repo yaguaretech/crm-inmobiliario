@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { UnitTable } from "@/components/domain/units";
+import { AvailabilityStack, UnitTable } from "@/components/domain/units";
 import { ButtonLink, Card, CardHeader, EmptyState, ErrorBox, Facts, PageHeader, Select, Spinner } from "@/components/ui";
 import { errorText, isStatus, useDevelopment, useHasModule, useUnits } from "@/lib/api/queries";
 import type { UnitStatus } from "@/lib/api/types";
@@ -15,6 +15,7 @@ export default function DevelopmentPage() {
   const dev = useDevelopment(id);
   const [status, setStatus] = useState<UnitStatus | "">("");
   const units = useUnits({ development_id: id, status: status || undefined }, !!dev.data);
+  const stock = useUnits({ development_id: id }, !!dev.data);
   const aguavista = useHasModule("aguavista");
 
   if (dev.error)
@@ -47,7 +48,8 @@ export default function DevelopmentPage() {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
+          {stock.data && <AvailabilityStack units={stock.data} active={status} onPick={setStatus} />}
+          <div className="flex items-center justify-between gap-3 pt-2">
             <h2 className="text-section font-semibold">Unidades</h2>
             <Select aria-label="Estado" className="w-auto" value={status} onChange={(e) => setStatus(e.target.value as UnitStatus | "")}>
               <option value="">Todos los estados</option>
@@ -61,7 +63,7 @@ export default function DevelopmentPage() {
           {units.error ? <ErrorBox>{errorText(units.error)}</ErrorBox> : !units.data ? <Spinner /> : <UnitTable units={units.data} showCity={false} />}
         </div>
 
-        <Card className="self-start">
+        <Card className="anim-rise self-start" style={{ ["--i" as string]: 2 }}>
           <CardHeader title="Datos" />
           <div className="space-y-4 p-4">
             <Facts
