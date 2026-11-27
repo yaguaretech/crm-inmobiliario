@@ -54,7 +54,12 @@ export default function SignInPage() {
         <div className="mb-6 flex items-center gap-3">
           {brand?.logo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={brand.logo_url} alt="" className="h-10 w-auto" />
+            <img src={brand.logo_url} alt={brand.display_name} className="h-10 w-auto" />
+          ) : brand?.logo_on_dark_url ? (
+            <span className="rounded-[9px] bg-[#0b0b0b] px-3 py-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={brand.logo_on_dark_url} alt={brand.display_name} className="h-7 w-auto" />
+            </span>
           ) : (
             <span aria-hidden className="flex size-10 items-center justify-center rounded-[9px] bg-brand text-lg font-semibold text-brand-ink">
               {(brand?.display_name ?? "C").slice(0, 1)}

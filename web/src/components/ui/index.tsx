@@ -26,7 +26,8 @@ const control =
   "h-[var(--control-height)] w-full rounded-control border border-control bg-surface px-2.5 text-[13.5px] text-text placeholder:text-faint focus:border-brand focus:outline-none";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input className={cn(control, className)} {...props} />;
+  // Full width unless the caller sets a width.
+  return <input className={cn(control.replace("w-full ", ""), /(^|\s)w-/.test(className ?? "") ? "" : "w-full", className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
@@ -59,7 +60,7 @@ const tones: Record<Tone, string> = {
   warn: "bg-[var(--pill-warning-bg)] text-[var(--pill-warning-ink)]",
   info: "bg-[var(--pill-info-bg)] text-[var(--pill-info-ink)]",
   neutral: "bg-[var(--pill-neutral-bg)] text-[var(--pill-neutral-ink)]",
-  brand: "bg-brand-soft text-brand",
+  brand: "bg-brand-soft text-brand-text",
 };
 
 export function Pill({ tone = "neutral", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
@@ -149,7 +150,7 @@ export function Avatar({ name, size = 28 }: { name: string; size?: number }) {
   return (
     <span
       aria-hidden
-      className="inline-flex flex-none items-center justify-center rounded-full bg-brand-soft font-semibold text-brand"
+      className="inline-flex flex-none items-center justify-center rounded-full bg-brand-soft font-semibold text-brand-text"
       style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}
     >
       {initials(name)}

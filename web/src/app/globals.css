@@ -20,7 +20,13 @@
   --brand: #2f3a33;
   --brand-ink: #ffffff;
   --brand-accent: #2f3a33;
-  --brand-soft: color-mix(in srgb, var(--brand) 10%, white);
+  --brand-text: #2f3a33;
+  --brand-soft: color-mix(in srgb, var(--brand) 14%, white);
+  --nav-bg: var(--raised);
+  --nav-text: var(--muted);
+  --nav-strong: var(--text);
+  --nav-hover: var(--active);
+  --nav-border: var(--border);
 
   --positive: #1e7b4f;
   --negative: #c4242a;
@@ -55,6 +61,7 @@
   --color-brand-ink: var(--brand-ink);
   --color-brand-accent: var(--brand-accent);
   --color-brand-soft: var(--brand-soft);
+  --color-brand-text: var(--brand-text);
   --color-positive: var(--positive);
   --color-negative: var(--negative);
   --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
@@ -74,8 +81,17 @@ body {
   font-size: var(--text-body);
 }
 
+/* Dark navigation (organizations.settings.branding.nav_style = "dark"). */
+[data-nav="dark"] {
+  --nav-bg: #0b0b0b;
+  --nav-text: #b5b5b0;
+  --nav-strong: #ffffff;
+  --nav-hover: rgb(255 255 255 / 0.08);
+  --nav-border: #0b0b0b;
+}
+
 :focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--brand-text);
   outline-offset: 2px;
 }
 

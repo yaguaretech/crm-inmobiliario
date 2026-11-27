@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { Channel, ClientInput, ClientPatch, LeadPatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
+import type { AguavistaLot, Channel, ClientInput, ClientPatch, LeadPatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
 
 /** Data hooks over the typed client. Every call goes through the contract (openapi-v1.yaml). */
 
@@ -123,3 +123,25 @@ export const useUnits = (filters: UnitFilters, enabled = true) =>
 
 export const useUnit = (id: string) =>
   useQuery({ queryKey: ["unit", id], queryFn: () => unwrap(api.GET("/units/{unit_id}", { params: { path: { unit_id: id } } })), retry: false });
+
+// ───────── module: aguavista ─────────
+
+export const useAguavistaPlan = (enabled = true) =>
+  useQuery({ queryKey: ["aguavista", "plan"], queryFn: () => unwrap(api.GET("/modules/aguavista/plan")), enabled, staleTime: 10 * 60_000 });
+
+export const useAguavistaLots = (enabled = true) =>
+  useQuery({ queryKey: ["aguavista", "lots"], queryFn: () => unwrap(api.GET("/modules/aguavista/lots")), enabled });
+
+export function useUpdateAguavistaLot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ unitId, status }: { unitId: string; status: UnitStatus }) =>
+      unwrap(api.PATCH("/modules/aguavista/lots/{unit_id}", { params: { path: { unit_id: unitId } }, body: { status } })),
+    onSuccess: (lot) => {
+      qc.setQueryData<AguavistaLot[]>(["aguavista", "lots"], (prev) => prev?.map((l) => (l.unit_id === lot.unit_id ? lot : l)));
+      qc.invalidateQueries({ queryKey: ["units"] });
+      qc.invalidateQueries({ queryKey: ["unit", lot.unit_id] });
+      qc.invalidateQueries({ queryKey: ["development"] });
+    },
+  });
+}

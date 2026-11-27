@@ -6,7 +6,8 @@ import { useParams } from "next/navigation";
 import { StagePill } from "@/components/domain/leads";
 import { UnitStatusPill } from "@/components/domain/units";
 import { Card, CardHeader, EmptyState, ErrorBox, Facts, PageHeader, Spinner } from "@/components/ui";
-import { errorText, isStatus, useDevelopment, useLeads, useStages, useUnit } from "@/lib/api/queries";
+import { ButtonLink } from "@/components/ui";
+import { errorText, isStatus, useDevelopment, useHasModule, useLeads, useStages, useUnit } from "@/lib/api/queries";
 import { ago, money, UNIT_KIND_LABEL } from "@/lib/format";
 
 export default function UnitPage() {
@@ -15,11 +16,12 @@ export default function UnitPage() {
   const dev = useDevelopment(unit.data?.development_id ?? "");
   const leads = useLeads({ unit_id: id });
   const stages = useStages();
+  const aguavista = useHasModule("aguavista");
 
   if (unit.error)
     return isStatus(unit.error, 404) ? (
       <Card>
-        <EmptyState title="Esta unidad no existe" action={<Link className="text-brand hover:underline" href="/catalogo?ver=unidades">Volver al catálogo</Link>} />
+        <EmptyState title="Esta unidad no existe" action={<Link className="text-brand-text hover:underline" href="/catalogo?ver=unidades">Volver al catálogo</Link>} />
       </Card>
     ) : (
       <ErrorBox>{errorText(unit.error)}</ErrorBox>
@@ -31,9 +33,18 @@ export default function UnitPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader crumbs={crumbs} title={u.title} subtitle={<UnitStatusPill status={u.status} />} />
+      <PageHeader
+        crumbs={crumbs}
+        title={u.title}
+        subtitle={<UnitStatusPill status={u.status} />}
+        actions={aguavista.enabled && dev.data?.name.toLowerCase() === "aguavista" && <ButtonLink href={`/aguavista?lote=${u.id}`}>Ver en el master plan</ButtonLink>}
+      />
       <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <Card className="self-start">
+        <Card className="self-start overflow-hidden">
+          {u.cover_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={u.cover_url} alt="" className="aspect-[4/3] w-full object-cover" />
+          )}
           <CardHeader title="Datos" />
           <div className="p-4">
             <Facts

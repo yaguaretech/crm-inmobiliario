@@ -92,6 +92,29 @@ describe("módulo aguavista", () => {
   });
 });
 
+describe("módulo aguavista: lotes del master plan", () => {
+  type Lot = { unit_id: string; status: string; polygon: number[][] | null; open_lead_count: number };
+
+  it("lista los lotes con polígono solo para Solari", async () => {
+    const r = await call<Lot[]>(SOLARI_AGENT, "GET", "/modules/aguavista/lots");
+    expect(r.status).toBe(200);
+    expect(r.data).toHaveLength(56);
+    expect(r.data.every((l) => (l.polygon?.length ?? 0) >= 3)).toBe(true);
+    expect(r.data.some((l) => l.open_lead_count > 0)).toBe(true);
+    expect((await call(RC_ADMIN, "GET", "/modules/aguavista/lots")).status).toBe(404);
+  });
+
+  it("cambiar el estado del lote cambia el estado de la unidad", async () => {
+    const lot = (await call<Lot[]>(SOLARI_AGENT, "GET", "/modules/aguavista/lots")).data.find((l) => l.status === "disponible")!;
+    const r = await call<Lot>(SOLARI_AGENT, "PATCH", `/modules/aguavista/lots/${lot.unit_id}`, { status: "reservado" });
+    expect(r.status).toBe(200);
+    expect(r.data.status).toBe("reservado");
+    expect((await call<{ status: string }>(SOLARI_AGENT, "GET", `/units/${lot.unit_id}`)).data.status).toBe("reservado");
+    expect((await call(SOLARI_AGENT, "PATCH", `/modules/aguavista/lots/${lot.unit_id}`, { status: "regalado" })).status).toBe(422);
+    expect((await call(RC_ADMIN, "PATCH", `/modules/aguavista/lots/${lot.unit_id}`, { status: "vendido" })).status).toBe(404);
+  });
+});
+
 describe("permisos sobre leads", () => {
   const leadOf = async (agent: string) => (await call<Lead[]>(SOLARI_ADMIN, "GET", `/leads?agent_id=${agent}`)).data[0];
 

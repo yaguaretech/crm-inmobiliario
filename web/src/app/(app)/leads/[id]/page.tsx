@@ -23,7 +23,7 @@ export default function LeadPage() {
   if (lead.error)
     return isStatus(lead.error, 404) ? (
       <Card>
-        <EmptyState title="Este lead no existe" action={<Link className="text-brand hover:underline" href="/leads">Volver a leads</Link>} />
+        <EmptyState title="Este lead no existe" action={<Link className="text-brand-text hover:underline" href="/leads">Volver a leads</Link>} />
       </Card>
     ) : (
       <ErrorBox>{errorText(lead.error)}</ErrorBox>
@@ -111,7 +111,7 @@ export default function LeadPage() {
 
         <div className="space-y-5">
           <Card>
-            <CardHeader title="Cliente" action={<Link href={`/clientes/${l.client.id}`} className="text-small text-brand hover:underline">Ver ficha</Link>} />
+            <CardHeader title="Cliente" action={<Link href={`/clientes/${l.client.id}`} className="text-small text-brand-text hover:underline">Ver ficha</Link>} />
             <div className="p-4">
               <Facts
                 items={[
@@ -129,7 +129,7 @@ export default function LeadPage() {
                   [
                     "Inmueble",
                     l.property ? (
-                      <Link className="text-brand hover:underline" href={l.property.kind === "development" ? `/catalogo/${l.property.id}` : `/catalogo/unidad/${l.property.id}`}>
+                      <Link className="text-brand-text hover:underline" href={l.property.kind === "development" ? `/catalogo/${l.property.id}` : `/catalogo/unidad/${l.property.id}`}>
                         {l.property.label}
                       </Link>
                     ) : (

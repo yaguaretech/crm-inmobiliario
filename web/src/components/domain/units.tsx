@@ -35,11 +35,21 @@ export function UnitTable({ units, showCity = true }: { units: Unit[]; showCity?
         <tbody>
           {units.map((u) => (
             <tr key={u.id} className="border-b border-rule last:border-0 hover:bg-raised">
-              <td className="max-w-[340px] px-4 py-2.5">
-                <Link href={`/catalogo/unidad/${u.id}`} className="block truncate font-medium hover:underline">
-                  {u.title}
-                </Link>
-                <div className="font-mono text-[12px] text-muted">{u.code}</div>
+              <td className="max-w-[380px] px-4 py-2">
+                <div className="flex items-center gap-3">
+                  {u.cover_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={u.cover_url} alt="" loading="lazy" className="size-10 flex-none rounded-[6px] object-cover" />
+                  ) : (
+                    <span aria-hidden className="size-10 flex-none rounded-[6px] bg-raised" />
+                  )}
+                  <div className="min-w-0">
+                    <Link href={`/catalogo/unidad/${u.id}`} className="block truncate font-medium hover:underline">
+                      {u.title}
+                    </Link>
+                    <div className="font-mono text-[12px] text-muted">{u.code}</div>
+                  </div>
+                </div>
               </td>
               <td className="px-3 py-2.5">
                 {UNIT_KIND_LABEL[u.kind]}

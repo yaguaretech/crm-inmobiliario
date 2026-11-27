@@ -215,6 +215,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/modules/aguavista/lots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Módulo `aguavista`. Lotes y casas del master plan con polígono, estado y leads abiertos. 404 si el módulo no está activo. */
+        get: operations["listAguavistaLots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/modules/aguavista/lots/{unit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Cambia el estado del lote (actualiza `units.status`). Supuesto a validar con Solari - lo puede hacer cualquier miembro. */
+        patch: operations["updateAguavistaLot"];
+        trace?: never;
+    };
     "/modules/aguavista/plan": {
         parameters: {
             query?: never;
@@ -264,7 +300,16 @@ export interface components {
         ModuleKey: "aguavista" | "chatbot" | "meta_inbox" | "public_lots";
         Branding: {
             display_name: string;
+            /** @description Logo para fondo claro */
             logo_url?: string | null;
+            /** @description Logo para fondo oscuro (menú con nav_style dark) */
+            logo_on_dark_url?: string | null;
+            /**
+             * @description Estilo del menú lateral
+             * @default light
+             * @enum {string}
+             */
+            nav_style: "light" | "dark";
             /** @description Color de acción (hex) */
             primary: string;
             /** @description Texto sobre primary (hex) */
@@ -432,6 +477,13 @@ export interface components {
         AguavistaPlan: {
             development_id: string;
             image_url: string;
+            /** @description Los polígonos están normalizados (0–1) sobre esta imagen */
+            image_width: number;
+            image_height: number;
+            sectors: {
+                key: string;
+                label: string;
+            }[];
             financing_plans: {
                 id: string;
                 name: string;
@@ -440,6 +492,28 @@ export interface components {
                 discount_pct: number;
                 annual_rate_pct: number;
             }[];
+        };
+        AguavistaLot: {
+            unit_id: string;
+            number: string;
+            /** @description Manzana */
+            block: string;
+            sector: string;
+            /** @enum {string} */
+            kind: "lote" | "casa";
+            area_m2: number | null;
+            front_m?: number | null;
+            price: number | null;
+            /** @enum {string} */
+            currency: "USD" | "PYG" | "ARS";
+            status: components["schemas"]["UnitStatus"];
+            features: string[];
+            /** @description Puntos [x, y] normalizados 0–1 sobre la imagen del plano */
+            polygon: number[][] | null;
+            /** @description Ubicación aproximada en el plano */
+            approximate: boolean;
+            open_lead_count: number;
+            cover_url: string | null;
         };
     };
     responses: {
@@ -892,6 +966,57 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    listAguavistaLots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AguavistaLot"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAguavistaLot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    status: components["schemas"]["UnitStatus"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AguavistaLot"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
         };
     };
     getAguavistaPlan: {

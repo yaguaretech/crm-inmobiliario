@@ -27,12 +27,15 @@ export function brandVars(b: Pick<Branding, "primary" | "primary_ink" | "accent"
   if (luminance(b.primary) === null) return {};
   const inkOk = (contrast(b.primary, b.primary_ink) ?? 0) >= 4.5;
   const ink = inkOk ? b.primary_ink : (contrast(b.primary, "#ffffff") ?? 0) >= (contrast(b.primary, "#111111") ?? 0) ? "#ffffff" : "#111111";
-  return { "--brand": b.primary, "--brand-ink": ink, "--brand-accent": b.accent && luminance(b.accent) !== null ? b.accent : b.primary };
+  const accent = b.accent && luminance(b.accent) !== null ? b.accent : b.primary;
+  // Brand-colored text on white (links, active items): the first of primary / accent that reads, else near-black.
+  const text = [b.primary, accent].find((c) => (contrast(c, "#ffffff") ?? 0) >= 4.5) ?? "#1b1c1a";
+  return { "--brand": b.primary, "--brand-ink": ink, "--brand-accent": accent, "--brand-text": text };
 }
 
 export function applyBrand(b: Pick<Branding, "primary" | "primary_ink" | "accent"> | null) {
   const root = document.documentElement;
-  for (const k of ["--brand", "--brand-ink", "--brand-accent"]) root.style.removeProperty(k);
+  for (const k of ["--brand", "--brand-ink", "--brand-accent", "--brand-text"]) root.style.removeProperty(k);
   if (!b) return;
   for (const [k, v] of Object.entries(brandVars(b))) root.style.setProperty(k, v);
 }

@@ -24,7 +24,7 @@ function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean;
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-9 items-center gap-2.5 rounded-control px-2.5 text-[13.5px]",
-        active ? "bg-brand-soft font-medium text-brand" : "text-muted hover:bg-active hover:text-text",
+        active ? "bg-brand font-medium text-brand-ink" : "text-[var(--nav-text)] hover:bg-[var(--nav-hover)] hover:text-[var(--nav-strong)]",
       )}
     >
       <Icon name={item.icon} />
@@ -40,6 +40,8 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const nav = navFor(me.modules.map((m) => m.key));
   const brand = me.organization.branding;
+  const dark = brand.nav_style === "dark";
+  const logo = dark ? brand.logo_on_dark_url : brand.logo_url;
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -52,18 +54,20 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const sidebar = (
     <div className="flex h-full flex-col gap-4 p-3">
       <div className="flex items-center gap-2.5 px-1.5 pt-1">
-        {brand.logo_url ? (
+        {logo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={brand.logo_url} alt="" className="h-8 w-auto" />
+          <img src={logo} alt={brand.display_name} className="h-9 w-auto max-w-[150px] object-contain" />
         ) : (
           <span aria-hidden className="flex size-8 items-center justify-center rounded-[8px] bg-brand font-semibold text-brand-ink">
             {brand.display_name.slice(0, 1)}
           </span>
         )}
-        <div className="min-w-0">
-          <p className="truncate font-semibold">{brand.display_name}</p>
-          <p className="truncate text-small text-muted">{me.organization.name}</p>
-        </div>
+        {!logo && (
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-[var(--nav-strong)]">{brand.display_name}</p>
+            <p className="truncate text-small text-[var(--nav-text)]">{me.organization.name}</p>
+          </div>
+        )}
       </div>
 
       <nav aria-label="Principal" className="flex flex-col gap-0.5">
@@ -74,7 +78,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
 
       {nav.modules.length > 0 && (
         <div>
-          <p className="mb-1 px-2.5 text-[11.5px] font-medium uppercase tracking-wide text-faint">Módulos</p>
+          <p className="mb-1 px-2.5 text-[11.5px] font-medium uppercase tracking-wide text-[var(--nav-text)] opacity-80">Módulos</p>
           <nav aria-label="Módulos" className="flex flex-col gap-0.5">
             {nav.modules.map((item) => (
               <NavLink key={item.href} item={item} active={item.match.test(pathname)} onNavigate={() => setOpen(false)} />
@@ -84,9 +88,9 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
       )}
 
       <div>
-        <p className="mb-1 px-2.5 text-[11.5px] font-medium uppercase tracking-wide text-faint">Próximamente</p>
+        <p className="mb-1 px-2.5 text-[11.5px] font-medium uppercase tracking-wide text-[var(--nav-text)] opacity-80">Próximamente</p>
         {LATER_NAV.map((n) => (
-          <div key={n.label} className="flex h-9 items-center gap-2.5 px-2.5 text-[13.5px] text-faint" title={n.when}>
+          <div key={n.label} className="flex h-9 items-center gap-2.5 px-2.5 text-[13.5px] text-[var(--nav-text)] opacity-60" title={n.when}>
             <Icon name={n.icon} />
             {n.label}
             <span className="ml-auto text-[11px]">{n.when}</span>
@@ -94,13 +98,14 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         ))}
       </div>
 
-      <div className="mt-auto">
+      <div className="mt-auto space-y-2">
+        <p className="px-2.5 text-[10.5px] text-[var(--nav-text)] opacity-70">powered by Yaguaretech</p>
         <M.Root>
-          <M.Trigger className="flex w-full items-center gap-2.5 rounded-control p-1.5 text-left hover:bg-active">
+          <M.Trigger className="flex w-full items-center gap-2.5 rounded-control p-1.5 text-left hover:bg-[var(--nav-hover)]">
             <Avatar name={me.user.name} />
             <span className="min-w-0">
-              <span className="block truncate text-[13.5px] font-medium">{me.user.name}</span>
-              <span className="block truncate text-small text-muted">{ROLE[me.user.role]}</span>
+              <span className="block truncate text-[13.5px] font-medium text-[var(--nav-strong)]">{me.user.name}</span>
+              <span className="block truncate text-small text-[var(--nav-text)]">{ROLE[me.user.role]}</span>
             </span>
           </M.Trigger>
           <M.Portal>
@@ -117,20 +122,25 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   );
 
   return (
-    <div className="min-h-dvh md:pl-[var(--sidebar-width)]">
-      <aside className="fixed inset-y-0 left-0 hidden w-[var(--sidebar-width)] border-r border-border bg-raised md:block">{sidebar}</aside>
+    <div data-nav={dark ? "dark" : "light"} className="min-h-dvh md:pl-[var(--sidebar-width)]">
+      <aside className="fixed inset-y-0 left-0 hidden w-[var(--sidebar-width)] border-r border-[var(--nav-border)] bg-[var(--nav-bg)] md:block">{sidebar}</aside>
 
-      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-border bg-raised px-3 md:hidden">
-        <button type="button" aria-label="Abrir menú" onClick={() => setOpen(true)} className="rounded-control p-1.5 hover:bg-active">
+      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-[var(--nav-border)] bg-[var(--nav-bg)] px-3 text-[var(--nav-strong)] md:hidden">
+        <button type="button" aria-label="Abrir menú" onClick={() => setOpen(true)} className="rounded-control p-1.5 hover:bg-[var(--nav-hover)]">
           <Icon name="menu" size={20} />
         </button>
-        <span className="font-semibold">{brand.display_name}</span>
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={logo} alt={brand.display_name} className="h-7 w-auto" />
+        ) : (
+          <span className="font-semibold">{brand.display_name}</span>
+        )}
       </header>
 
       {open && (
         <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal aria-label="Menú">
           <button type="button" aria-label="Cerrar menú" className="absolute inset-0 bg-black/30" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[min(280px,85vw)] bg-raised shadow-xl">{sidebar}</aside>
+          <aside className="absolute inset-y-0 left-0 w-[min(280px,85vw)] bg-[var(--nav-bg)] shadow-xl">{sidebar}</aside>
         </div>
       )}
 

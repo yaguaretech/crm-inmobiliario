@@ -20,7 +20,7 @@ export default function DevelopmentPage() {
   if (dev.error)
     return isStatus(dev.error, 404) ? (
       <Card>
-        <EmptyState title="Este desarrollo no existe" action={<Link className="text-brand hover:underline" href="/catalogo">Volver al catálogo</Link>} />
+        <EmptyState title="Este desarrollo no existe" action={<Link className="text-brand-text hover:underline" href="/catalogo">Volver al catálogo</Link>} />
       </Card>
     ) : (
       <ErrorBox>{errorText(dev.error)}</ErrorBox>

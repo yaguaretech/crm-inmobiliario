@@ -1,20 +1,236 @@
 "use client";
 
-import { ModuleGate } from "@/components/shell/module-gate";
-import { ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 
-/** Module `aguavista` (Solari only). The interactive master plan comes in Sprint 02. */
+import { StagePill } from "@/components/domain/leads";
+import { UnitStatusPill } from "@/components/domain/units";
+import { ModuleGate } from "@/components/shell/module-gate";
+import { Button, Card, ErrorBox, Facts, Input, PageHeader, Pill, Select, Spinner } from "@/components/ui";
+import { errorText, useAguavistaLots, useAguavistaPlan, useLeads, useStages, useUpdateAguavistaLot } from "@/lib/api/queries";
+import type { AguavistaLot, AguavistaPlan, UnitStatus } from "@/lib/api/types";
+import { ago, money, UNIT_STATUS_LABEL } from "@/lib/format";
+import { downloadLotImage } from "@/modules/aguavista/download";
+import { computeFinancing } from "@/modules/aguavista/financing";
+import { LOT_COLOR, MasterPlan } from "@/modules/aguavista/master-plan";
+
+/** Module `aguavista` (Solari only): master plan with each lot's status and leads. */
 export default function AguavistaPage() {
   return (
     <ModuleGate module="aguavista">
-      <div className="space-y-5">
-        <PageHeader title="Aguavista" subtitle="Master plan con el estado y los leads de cada lote." />
-        <Card>
-          <EmptyState title="Llega en el Sprint 02" action={<ButtonLink href="/catalogo?ver=unidades">Ver lotes en el catálogo</ButtonLink>}>
-            El plano interactivo, el estado de cada lote y la descarga del plano con el lote resaltado.
-          </EmptyState>
-        </Card>
-      </div>
+      <Suspense fallback={<Spinner />}>
+        <Aguavista />
+      </Suspense>
     </ModuleGate>
+  );
+}
+
+type Filters = { status: string; sector: string; kind: string; maxPrice: string; minArea: string };
+const EMPTY: Filters = { status: "", sector: "", kind: "", maxPrice: "", minArea: "" };
+
+function Aguavista() {
+  const plan = useAguavistaPlan();
+  const lots = useAguavistaLots();
+  const router = useRouter();
+  const pathname = usePathname();
+  const selected = useSearchParams().get("lote");
+  const select = (id: string | null) => router.replace(id ? `${pathname}?lote=${id}` : pathname, { scroll: false });
+  const [f, setF] = useState<Filters>(EMPTY);
+
+  const all = useMemo(() => lots.data ?? [], [lots.data]);
+  const matches = (l: AguavistaLot) =>
+    (!f.status || l.status === f.status) &&
+    (!f.sector || l.sector === f.sector) &&
+    (!f.kind || l.kind === f.kind) &&
+    (!f.maxPrice || (l.price !== null && l.price <= Number(f.maxPrice))) &&
+    (!f.minArea || (l.area_m2 ?? 0) >= Number(f.minArea));
+  const dimmed = all.filter((l) => !matches(l)).map((l) => l.unit_id);
+  const count = (s: UnitStatus) => all.filter((l) => l.status === s).length;
+  const lot = all.find((l) => l.unit_id === selected);
+
+  if (plan.error || lots.error) return <ErrorBox>{errorText(plan.error ?? lots.error)}</ErrorBox>;
+  if (!plan.data || !lots.data) return <Spinner />;
+  const sectors = plan.data.sectors;
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        crumbs={[{ label: "Catálogo", href: "/catalogo" }, { label: "Aguavista", href: `/catalogo/${plan.data.development_id}` }, { label: "Master plan" }]}
+        title="Aguavista · Master plan"
+        subtitle={
+          <span className="flex flex-wrap gap-3">
+            {(["disponible", "reservado", "vendido"] as const).map((s) => (
+              <span key={s} className="flex items-center gap-1.5">
+                <span aria-hidden className="size-2.5 rounded-full" style={{ background: LOT_COLOR[s] }} />
+                <strong className="font-medium text-text">{count(s)}</strong> {UNIT_STATUS_LABEL[s].toLowerCase()}s
+              </span>
+            ))}
+          </span>
+        }
+      />
+
+      <div className="flex flex-wrap gap-2">
+        <Select aria-label="Estado" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+          <option value="">Todos los estados</option>
+          {Object.entries(UNIT_STATUS_LABEL).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Sector" value={f.sector} onChange={(e) => setF({ ...f, sector: e.target.value })}>
+          <option value="">Todos los sectores</option>
+          {sectors.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Tipo" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+          <option value="">Lotes y casas</option>
+          <option value="lote">Solo lotes</option>
+          <option value="casa">Solo casas</option>
+        </Select>
+        <Input aria-label="Precio máximo" className="w-40" type="number" inputMode="numeric" placeholder="Precio máx. (USD)" value={f.maxPrice} onChange={(e) => setF({ ...f, maxPrice: e.target.value })} />
+        <Input aria-label="Superficie mínima" className="w-40" type="number" inputMode="numeric" placeholder="Superficie mín. (m²)" value={f.minArea} onChange={(e) => setF({ ...f, minArea: e.target.value })} />
+        {JSON.stringify(f) !== JSON.stringify(EMPTY) && (
+          <Button variant="ghost" onClick={() => setF(EMPTY)}>
+            Limpiar
+          </Button>
+        )}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Card className="h-[68vh] min-h-[420px] overflow-hidden">
+          <MasterPlan imageUrl={plan.data.image_url} width={plan.data.image_width} height={plan.data.image_height} lots={all} dimmed={dimmed} selected={selected} onSelect={select} className="h-full" />
+        </Card>
+        <div className="space-y-3">
+          {lot ? (
+            <LotPanel key={lot.unit_id} lot={lot} plan={plan.data} onClose={() => select(null)} />
+          ) : (
+            <div className="rounded-card border-2 border-dashed border-control p-6 text-center text-muted">Tocá un lote del plano para ver su ficha, sus leads, cambiar el estado y simular la financiación.</div>
+          )}
+          <p className="text-small text-faint">Borde punteado: ubicación aproximada en el plano. Ruedita o botones para hacer zoom; arrastrá para moverte.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LotPanel({ lot, plan, onClose }: { lot: AguavistaLot; plan: AguavistaPlan; onClose: () => void }) {
+  const update = useUpdateAguavistaLot();
+  const leads = useLeads({ unit_id: lot.unit_id });
+  const stages = useStages();
+  const [error, setError] = useState<string | null>(null);
+  const stageById = new Map((stages.data ?? []).map((s) => [s.id, s]));
+  const name = `${lot.kind === "lote" ? "Lote" : "Casa"} ${lot.number} · Mz ${lot.block}`;
+  const sector = plan.sectors.find((s) => s.key === lot.sector)?.label ?? lot.sector;
+
+  return (
+    <Card>
+      {lot.cover_url && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={lot.cover_url} alt="" className="aspect-[16/9] w-full rounded-t-card object-cover" />
+      )}
+      <div className="space-y-4 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-section font-semibold">{name}</h2>
+            <p className="text-small text-muted">Sector {sector}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <UnitStatusPill status={lot.status} />
+            <button type="button" aria-label="Cerrar ficha" onClick={onClose} className="rounded-control px-1.5 text-muted hover:bg-active">
+              ×
+            </button>
+          </div>
+        </div>
+
+        <Facts
+          items={[
+            ["Superficie", lot.area_m2 ? `${lot.area_m2} m²` : "—"],
+            ["Frente", lot.front_m ? `${lot.front_m} m` : "—"],
+            ["Precio", <strong key="p" className="text-section">{money(lot.price, lot.currency)}</strong>],
+          ]}
+        />
+
+        {lot.features.length > 0 && (
+          <ul className="flex flex-wrap gap-1">
+            {lot.features.map((c) => (
+              <li key={c}>
+                <Pill>{c}</Pill>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <label className="block">
+          <span className="text-small font-medium text-muted">Estado</span>
+          <Select
+            className="mt-1 w-full"
+            value={lot.status}
+            disabled={update.isPending}
+            onChange={(e) => {
+              setError(null);
+              update.mutate({ unitId: lot.unit_id, status: e.target.value as UnitStatus }, { onError: (err) => setError(errorText(err)) });
+            }}
+          >
+            {Object.entries(UNIT_STATUS_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </Select>
+        </label>
+        {error && <ErrorBox>{error}</ErrorBox>}
+
+        <div>
+          <p className="mb-1.5 text-small font-medium text-muted">Leads ({leads.data?.length ?? "…"})</p>
+          {leads.data && leads.data.length === 0 && <p className="text-small text-faint">Nadie consultó por este lote todavía.</p>}
+          <ul className="space-y-1">
+            {leads.data?.map((l) => (
+              <li key={l.id}>
+                <Link href={`/leads/${l.id}`} className="flex items-center justify-between gap-2 rounded-control px-2 py-1.5 hover:bg-raised">
+                  <span className="min-w-0">
+                    <span className="block truncate text-[13.5px] font-medium">{l.client.name}</span>
+                    <span className="text-small text-muted">
+                      {l.assigned_agent?.name ?? "Sin asignar"} · {ago(l.updated_at)}
+                    </span>
+                  </span>
+                  <StagePill stage={stageById.get(l.stage_id)} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {lot.price !== null && <Financing price={lot.price} plan={plan} currency={lot.currency} />}
+
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => downloadLotImage({ imageUrl: plan.image_url, width: plan.image_width, height: plan.image_height, lot, title: `Aguavista · ${name}` })}>Descargar plano para WhatsApp</Button>
+          <Link href={`/catalogo/unidad/${lot.unit_id}`} className="inline-flex h-[var(--control-height)] items-center text-[13.5px] text-brand-accent hover:underline">
+            Ver unidad
+          </Link>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function Financing({ price, plan, currency }: { price: number; plan: AguavistaPlan; currency: string }) {
+  return (
+    <div className="space-y-2 rounded-control bg-raised p-3">
+      <p className="text-small font-semibold">Simulador de financiación</p>
+      {plan.financing_plans.map((p) => {
+        const r = computeFinancing(price, p);
+        return (
+          <div key={p.id} className="text-[13px]">
+            <p className="text-muted">{p.name}</p>
+            <p className="font-semibold">{p.installments === 0 ? `${money(r.total, currency)} al contado` : `${money(r.down_payment, currency)} + ${p.installments} cuotas de ${money(r.installment, currency)}`}</p>
+          </div>
+        );
+      })}
+    </div>
   );
 }

@@ -19,7 +19,7 @@ export default function ClientPage() {
   if (client.error)
     return isStatus(client.error, 404) ? (
       <Card>
-        <EmptyState title="Este cliente no existe" action={<Link className="text-brand hover:underline" href="/clientes">Volver a clientes</Link>} />
+        <EmptyState title="Este cliente no existe" action={<Link className="text-brand-text hover:underline" href="/clientes">Volver a clientes</Link>} />
       </Card>
     ) : (
       <ErrorBox>{errorText(client.error)}</ErrorBox>

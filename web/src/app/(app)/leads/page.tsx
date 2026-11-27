@@ -60,7 +60,7 @@ function LeadsPage() {
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => setView(v)}
-                className={cn("flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[13px]", view === v ? "bg-brand-soft font-medium text-brand" : "text-muted hover:text-text")}
+                className={cn("flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[13px]", view === v ? "bg-brand-soft font-medium text-brand-text" : "text-muted hover:text-text")}
               >
                 <Icon name={icon} size={14} /> {label}
               </button>

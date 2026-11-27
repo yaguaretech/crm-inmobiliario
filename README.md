@@ -37,3 +37,11 @@ prueba: `solari` (con el módulo Aguavista) y `rioclaro` (inmobiliaria ficticia,
 - La organización sale del token del usuario, nunca del subdominio, path o body.
 - Lo específico de un cliente va como **módulo** con flag en `organization_modules`
   (p. ej. `aguavista`, solo Solari).
+
+## Datos y archivos de prueba
+- `web/src/mocks/fixtures/solari.json`: catálogo relevado de la web de Solari, leads de la demo
+  de octubre y los 56 lotes del master plan de Aguavista con sus polígonos.
+- `web/public/mock-storage/<org_id>/`: imita el Storage de Supabase (prefijo por organización):
+  logo de Solari, plano de Aguavista y fotos de las unidades. En producción salen de Storage.
+- La marca de Solari (amarillo #FFD500 sobre negro, logo blanco, menú oscuro) y el master plan,
+  el simulador de financiación y la descarga del plano vienen de la demo `solari-cmr/demo-ia`.

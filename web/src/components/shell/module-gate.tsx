@@ -17,7 +17,7 @@ export function ModuleGate({ module, children }: { module: ModuleKey; children: 
   if (!m.enabled)
     return (
       <Card>
-        <EmptyState title="Esta página no existe" action={<Link className="text-brand hover:underline" href="/leads">Ir a leads</Link>} />
+        <EmptyState title="Esta página no existe" action={<Link className="text-brand-text hover:underline" href="/leads">Ir a leads</Link>} />
       </Card>
     );
   return <>{children}</>;

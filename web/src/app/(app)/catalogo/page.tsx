@@ -32,7 +32,7 @@ function CatalogPage() {
               role="tab"
               aria-selected={tab === t}
               onClick={() => router.replace(t === "unidades" ? `${pathname}?ver=unidades` : pathname, { scroll: false })}
-              className={cn("h-7 rounded-[5px] px-3 text-[13px] capitalize", tab === t ? "bg-brand-soft font-medium text-brand" : "text-muted hover:text-text")}
+              className={cn("h-7 rounded-[5px] px-3 text-[13px] capitalize", tab === t ? "bg-brand-soft font-medium text-brand-text" : "text-muted hover:text-text")}
             >
               {t}
             </button>
@@ -63,7 +63,12 @@ function Developments({ q }: { q: string }) {
     <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {devs.data.map((d) => (
         <li key={d.id}>
-          <Link href={`/catalogo/${d.id}`} className="flex h-full flex-col gap-1 rounded-card border border-border bg-surface p-4 hover:border-control">
+          <Link href={`/catalogo/${d.id}`} className="flex h-full flex-col overflow-hidden rounded-card border border-border bg-surface hover:border-control">
+            {d.cover_url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={d.cover_url} alt="" className="aspect-[16/7] w-full object-cover" />
+            )}
+            <span className="flex flex-1 flex-col gap-1 p-4">
             <span className="font-semibold">{d.name}</span>
             <span className="text-small text-muted">
               {d.city}
@@ -77,6 +82,7 @@ function Developments({ q }: { q: string }) {
               ) : (
                 <span className="text-faint">Sin unidades cargadas</span>
               )}
+            </span>
             </span>
           </Link>
         </li>

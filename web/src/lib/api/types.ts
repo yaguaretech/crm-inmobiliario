@@ -31,3 +31,4 @@ export type Development = S["Development"];
 export type DevelopmentDetail = S["DevelopmentDetail"];
 export type Unit = S["Unit"];
 export type AguavistaPlan = S["AguavistaPlan"];
+export type AguavistaLot = S["AguavistaLot"];

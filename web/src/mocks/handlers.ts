@@ -2,6 +2,7 @@ import { delay, http, HttpResponse } from "msw";
 
 import type {
   ActiveModule,
+  AguavistaLot,
   Agent,
   ClientInput,
   ClientPatch,
@@ -16,7 +17,7 @@ import type {
 } from "@/lib/api/types";
 
 import { db, newId, normalizePhone, nowIso, save } from "./db";
-import type { ClientRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
+import type { AguavistaLotRecord, ClientRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
 
 /**
  * Mock of the FastAPI backend, answering docs/api/openapi-v1.yaml with the same rules:
@@ -106,6 +107,30 @@ function toLead(l: LeadRecord): Lead {
 
 const toClient = ({ org_id: _org, ...c }: ClientRecord) => c;
 const toUnit = ({ org_id: _org, ...u }: UnitRecord): Unit => u;
+
+function toLot(l: AguavistaLotRecord): AguavistaLot | null {
+  const u = db().units.find((x) => x.id === l.unit_id && x.org_id === l.org_id);
+  if (!u) return null;
+  const closed = new Set(db().stages.filter((s) => s.org_id === l.org_id && s.kind !== "open").map((s) => s.id));
+  const open = db().leads.filter((x) => x.org_id === l.org_id && x.unit_id === u.id && !closed.has(x.stage_id)).length;
+  return {
+    unit_id: u.id,
+    number: l.number,
+    block: l.block,
+    sector: l.sector,
+    kind: u.kind === "lote" ? "lote" : "casa",
+    area_m2: u.area_m2,
+    front_m: l.front_m,
+    price: u.price,
+    currency: u.currency,
+    status: u.status,
+    features: l.features,
+    polygon: l.polygon,
+    approximate: l.approximate,
+    open_lead_count: open,
+    cover_url: u.cover_url,
+  };
+}
 
 function toClientSummary(c: ClientRecord): ClientSummary {
   const leads = db().leads.filter((l) => l.client_id === c.id && l.org_id === c.org_id);
@@ -347,6 +372,29 @@ export const handlers = [
   ),
 
   // ── module: aguavista (Solari only)
+  http.get(
+    `${API}/modules/aguavista/lots`,
+    authed(({ ctx }) => {
+      if (!hasModule(ctx.org.id, "aguavista")) return notFound();
+      return HttpResponse.json(db().aguavista_lots.filter((l) => l.org_id === ctx.org.id).map(toLot).filter(Boolean));
+    }),
+  ),
+
+  http.patch(
+    `${API}/modules/aguavista/lots/:id`,
+    authed(async ({ request, params, ctx }) => {
+      if (!hasModule(ctx.org.id, "aguavista")) return notFound();
+      const lot = db().aguavista_lots.find((l) => l.unit_id === params.id && l.org_id === ctx.org.id);
+      const unit = lot && db().units.find((u) => u.id === lot.unit_id && u.org_id === ctx.org.id);
+      if (!lot || !unit) return notFound();
+      const { status } = (await request.json()) as { status: string };
+      if (!["disponible", "reservado", "vendido"].includes(status)) return problem(422, "Estado inválido", "invalid");
+      unit.status = status as UnitRecord["status"];
+      save();
+      return HttpResponse.json(toLot(lot));
+    }),
+  ),
+
   http.get(
     `${API}/modules/aguavista/plan`,
     authed(({ ctx }) => {

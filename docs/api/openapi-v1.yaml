@@ -219,6 +219,38 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Unit" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /modules/aguavista/lots:
+    get:
+      tags: [catálogo]
+      operationId: listAguavistaLots
+      summary: Módulo `aguavista`. Lotes y casas del master plan con polígono, estado y leads abiertos. 404 si el módulo no está activo.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AguavistaLot" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /modules/aguavista/lots/{unit_id}:
+    parameters:
+      - { name: unit_id, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [catálogo]
+      operationId: updateAguavistaLot
+      summary: Cambia el estado del lote (actualiza `units.status`). Supuesto a validar con Solari - lo puede hacer cualquier miembro.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: "#/components/schemas/UnitStatus" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AguavistaLot" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
   /modules/aguavista/plan:
     get:
       tags: [catálogo]
@@ -262,7 +294,9 @@ components:
       required: [display_name, primary, primary_ink]
       properties:
         display_name: { type: string }
-        logo_url: { type: [string, "null"] }
+        logo_url: { type: [string, "null"], description: Logo para fondo claro }
+        logo_on_dark_url: { type: [string, "null"], description: Logo para fondo oscuro (menú con nav_style dark) }
+        nav_style: { type: string, enum: [light, dark], default: light, description: Estilo del menú lateral }
         primary: { type: string, description: "Color de acción (hex)" }
         primary_ink: { type: string, description: "Texto sobre primary (hex)" }
         accent: { type: [string, "null"] }
@@ -462,10 +496,20 @@ components:
 
     AguavistaPlan:
       type: object
-      required: [development_id, image_url, financing_plans]
+      required: [development_id, image_url, image_width, image_height, sectors, financing_plans]
       properties:
         development_id: { type: string }
         image_url: { type: string }
+        image_width: { type: integer, description: Los polígonos están normalizados (0–1) sobre esta imagen }
+        image_height: { type: integer }
+        sectors:
+          type: array
+          items:
+            type: object
+            required: [key, label]
+            properties:
+              key: { type: string }
+              label: { type: string }
         financing_plans:
           type: array
           items:
@@ -478,3 +522,26 @@ components:
               installments: { type: integer }
               discount_pct: { type: number }
               annual_rate_pct: { type: number }
+
+    AguavistaLot:
+      type: object
+      required: [unit_id, number, block, sector, kind, area_m2, price, currency, status, features, polygon, approximate, open_lead_count, cover_url]
+      properties:
+        unit_id: { type: string }
+        number: { type: string }
+        block: { type: string, description: Manzana }
+        sector: { type: string }
+        kind: { type: string, enum: [lote, casa] }
+        area_m2: { type: [number, "null"] }
+        front_m: { type: [number, "null"] }
+        price: { type: [number, "null"] }
+        currency: { type: string, enum: [USD, PYG, ARS] }
+        status: { $ref: "#/components/schemas/UnitStatus" }
+        features: { type: array, items: { type: string } }
+        polygon:
+          type: [array, "null"]
+          description: Puntos [x, y] normalizados 0–1 sobre la imagen del plano
+          items: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }
+        approximate: { type: boolean, description: Ubicación aproximada en el plano }
+        open_lead_count: { type: integer }
+        cover_url: { type: [string, "null"] }

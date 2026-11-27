@@ -8,7 +8,7 @@ import solari from "./fixtures/solari.json";
  * - Solari Bienes Raíces: catalog surveyed from its website, the `aguavista` module on.
  * - Inmobiliaria Río Claro: fictitious demo organization, no optional modules.
  */
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 
 export type OrgRecord = { id: string; slug: string; name: string; branding: Branding };
 export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
@@ -65,6 +65,19 @@ export type UnitRecord = {
   cover_url: string | null;
 };
 
+/** Module-owned table of `aguavista` (Solari only): where each unit sits on the master plan. */
+export type AguavistaLotRecord = {
+  org_id: string;
+  unit_id: string;
+  number: string;
+  block: string;
+  sector: string;
+  front_m: number | null;
+  features: string[];
+  polygon: Array<[number, number]> | null;
+  approximate: boolean;
+};
+
 export type MockDb = {
   version: number;
   organizations: OrgRecord[];
@@ -75,6 +88,7 @@ export type MockDb = {
   leads: LeadRecord[];
   developments: DevelopmentRecord[];
   units: UnitRecord[];
+  aguavista_lots: AguavistaLotRecord[];
 };
 
 export const ORG_SOLARI = "org-solari";
@@ -110,8 +124,8 @@ const shift = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 
 function solariRows(): Pick<MockDb, "clients" | "leads" | "developments" | "units"> {
   const agents = ["usr-solari-admin", "usr-solari-a1", "usr-solari-a2"];
   return {
-    developments: solari.developments.map((d) => ({ ...d, org_id: ORG_SOLARI, cover_url: null })),
-    units: solari.units.map((u) => ({ ...u, org_id: ORG_SOLARI, cover_url: null }) as UnitRecord),
+    developments: solari.developments.map((d) => ({ ...d, org_id: ORG_SOLARI })),
+    units: solari.units.map((u) => ({ ...u, org_id: ORG_SOLARI }) as UnitRecord),
     clients: solari.clients.map((c) => ({ ...c, org_id: ORG_SOLARI, created_at: shift(c.created_at)! })),
     leads: solari.leads.map(({ agent_index, ...l }) => ({
       ...l,
@@ -162,8 +176,14 @@ export function createSeed(): MockDb {
     version: DB_VERSION,
     organizations: [
       // Brand colors to confirm with each client; they live in organizations.settings, not in code.
-      { id: ORG_SOLARI, slug: "solari", name: "Solari Bienes Raíces", branding: { display_name: "Solari", logo_url: null, primary: "#1E4A6B", primary_ink: "#FFFFFF", accent: "#C9A227" } },
-      { id: ORG_DEMO, slug: "rioclaro", name: "Inmobiliaria Río Claro", branding: { display_name: "Río Claro", logo_url: null, primary: "#2F6F5E", primary_ink: "#FFFFFF", accent: null } },
+      // Solari's identity, taken from the Oct demo: yellow on black, white logo on a dark menu.
+      {
+        id: ORG_SOLARI,
+        slug: "solari",
+        name: "Solari Bienes Raíces",
+        branding: { display_name: "Solari", logo_url: null, logo_on_dark_url: "/mock-storage/org-solari/logo-blanco.png", nav_style: "dark", primary: "#FFD500", primary_ink: "#000000", accent: "#333333" },
+      },
+      { id: ORG_DEMO, slug: "rioclaro", name: "Inmobiliaria Río Claro", branding: { display_name: "Río Claro", logo_url: null, logo_on_dark_url: null, nav_style: "light", primary: "#2F6F5E", primary_ink: "#FFFFFF", accent: null } },
     ],
     organization_modules: [
       {
@@ -172,7 +192,15 @@ export function createSeed(): MockDb {
         enabled: true,
         config: {
           development_id: solari.developments.find((x) => x.name.toLowerCase() === "aguavista")?.id ?? null,
-          image_url: "/modules/aguavista/master-plan.jpg",
+          image_url: "/mock-storage/org-solari/aguavista/masterplan.jpg",
+          image_width: 3000,
+          image_height: 2860,
+          sectors: [
+            { key: "marina", label: "Marina" },
+            { key: "golf", label: "Golf" },
+            { key: "bosque", label: "Bosque" },
+            { key: "acceso", label: "Acceso" },
+          ],
           financing_plans: [
             { id: "contado", name: "Contado (10% de descuento)", down_payment_pct: 100, installments: 0, discount_pct: 10, annual_rate_pct: 0 },
             { id: "30-36", name: "Anticipo 30% + 36 cuotas sin interés", down_payment_pct: 30, installments: 36, discount_pct: 0, annual_rate_pct: 0 },
@@ -187,5 +215,11 @@ export function createSeed(): MockDb {
     leads: [...s.leads, ...d.leads],
     developments: [...s.developments, ...d.developments],
     units: [...s.units, ...d.units],
+    aguavista_lots: solari.aguavista_lots.map(({ sample: _s, ...l }) => ({
+      ...l,
+      org_id: ORG_SOLARI,
+      front_m: l.front_m ?? null,
+      polygon: l.polygon as Array<[number, number]>,
+    })),
   };
 }
