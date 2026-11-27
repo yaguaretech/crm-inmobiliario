@@ -1,12 +1,28 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 
 import { Providers } from "./providers";
 
 import "./globals.css";
 
-const plexSans = IBM_Plex_Sans({ variable: "--font-plex-sans", subsets: ["latin"], weight: ["400", "500", "600"] });
-const plexMono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"], weight: ["400", "500"] });
+// IBM Plex (SIL Open Font License), self-hosted so builds do not depend on Google Fonts.
+const plexSans = localFont({
+  variable: "--font-plex-sans",
+  display: "swap",
+  src: [
+    { path: "./fonts/plex-sans-400.woff2", weight: "400" },
+    { path: "./fonts/plex-sans-500.woff2", weight: "500" },
+    { path: "./fonts/plex-sans-600.woff2", weight: "600" },
+  ],
+});
+const plexMono = localFont({
+  variable: "--font-plex-mono",
+  display: "swap",
+  src: [
+    { path: "./fonts/plex-mono-400.woff2", weight: "400" },
+    { path: "./fonts/plex-mono-500.woff2", weight: "500" },
+  ],
+});
 
 // Product-neutral title: each organization's name is shown inside the app, from its settings.
 export const metadata: Metadata = {
