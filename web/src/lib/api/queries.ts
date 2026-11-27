@@ -52,7 +52,7 @@ export const useClients = (q: string) =>
   useQuery({ queryKey: ["clients", q], queryFn: () => unwrap(api.GET("/clients", { params: { query: q ? { q } : {} } })), placeholderData: (prev) => prev });
 
 export const useClient = (id: string) =>
-  useQuery({ queryKey: ["client", id], queryFn: () => unwrap(api.GET("/clients/{client_id}", { params: { path: { client_id: id } } })), retry: false });
+  useQuery({ queryKey: ["client", id], queryFn: () => unwrap(api.GET("/clients/{client_id}", { params: { path: { client_id: id } } })), retry: false, enabled: !!id });
 
 export function useCreateClient() {
   const qc = useQueryClient();
@@ -93,7 +93,7 @@ export const useLeads = (filters: LeadFilters) =>
   });
 
 export const useLead = (id: string) =>
-  useQuery({ queryKey: ["lead", id], queryFn: () => unwrap(api.GET("/leads/{lead_id}", { params: { path: { lead_id: id } } })), retry: false });
+  useQuery({ queryKey: ["lead", id], queryFn: () => unwrap(api.GET("/leads/{lead_id}", { params: { path: { lead_id: id } } })), retry: false, enabled: !!id });
 
 export function useUpdateLead() {
   const qc = useQueryClient();
@@ -114,7 +114,7 @@ export const useDevelopments = (q: string) =>
   useQuery({ queryKey: ["developments", q], queryFn: () => unwrap(api.GET("/developments", { params: { query: q ? { q } : {} } })), placeholderData: (prev) => prev });
 
 export const useDevelopment = (id: string) =>
-  useQuery({ queryKey: ["development", id], queryFn: () => unwrap(api.GET("/developments/{development_id}", { params: { path: { development_id: id } } })), retry: false });
+  useQuery({ queryKey: ["development", id], queryFn: () => unwrap(api.GET("/developments/{development_id}", { params: { path: { development_id: id } } })), retry: false, enabled: !!id });
 
 export type UnitFilters = { development_id?: string; kind?: UnitKind; status?: UnitStatus; operation?: "venta" | "alquiler"; q?: string };
 
@@ -122,7 +122,7 @@ export const useUnits = (filters: UnitFilters, enabled = true) =>
   useQuery({ queryKey: ["units", filters], queryFn: () => unwrap(api.GET("/units", { params: { query: filters } })), enabled, placeholderData: (prev) => prev });
 
 export const useUnit = (id: string) =>
-  useQuery({ queryKey: ["unit", id], queryFn: () => unwrap(api.GET("/units/{unit_id}", { params: { path: { unit_id: id } } })), retry: false });
+  useQuery({ queryKey: ["unit", id], queryFn: () => unwrap(api.GET("/units/{unit_id}", { params: { path: { unit_id: id } } })), retry: false, enabled: !!id });
 
 // ───────── module: aguavista ─────────
 

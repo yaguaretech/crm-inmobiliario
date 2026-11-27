@@ -45,3 +45,17 @@ prueba: `solari` (con el módulo Aguavista) y `rioclaro` (inmobiliaria ficticia,
   logo de Solari, plano de Aguavista y fotos de las unidades. En producción salen de Storage.
 - La marca de Solari (amarillo #FFD500 sobre negro, logo blanco, menú oscuro) y el master plan,
   el simulador de financiación y la descarga del plano vienen de la demo `solari-cmr/demo-ia`.
+
+## Demo pública (GitHub Pages)
+
+Cada push a `main` publica el front con la API simulada en
+https://yaguaretech.github.io/crm-inmobiliario/?org=solari (también `?org=rioclaro`).
+No hay backend: los datos viven en el navegador (localStorage) y se pueden reiniciar
+borrando los datos del sitio. Build local equivalente:
+
+```bash
+STATIC_EXPORT=1 BASE_PATH=/crm-inmobiliario pnpm build   # genera web/out
+```
+
+Las fichas de registros creados en la demo no tienen página pre-generada: `app/not-found.tsx`
+las redirige a la página `_` de su ruta y `useRouteId` recupera el id.

@@ -1,5 +1,7 @@
 import type { Branding, Channel, CreatedVia, ModuleKey, Operation, Role, UnitKind, UnitStatus } from "@/lib/api/types";
 
+import { asset } from "@/lib/routing/base-path";
+
 import solari from "./fixtures/solari.json";
 
 /**
@@ -170,6 +172,15 @@ function demoRows(): Pick<MockDb, "clients" | "leads" | "developments" | "units"
 }
 
 export function createSeed(): MockDb {
+  return withAssetPaths(rawSeed());
+}
+
+/** Public files live under the base path on GitHub Pages. */
+function withAssetPaths(db: MockDb): MockDb {
+  return JSON.parse(JSON.stringify(db), (_k, v) => (typeof v === "string" && v.startsWith("/mock-storage/") ? asset(v) : v));
+}
+
+function rawSeed(): MockDb {
   const s = solariRows();
   const d = demoRows();
   return {
