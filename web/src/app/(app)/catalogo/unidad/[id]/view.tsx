@@ -37,7 +37,16 @@ export default function UnitPage() {
         crumbs={crumbs}
         title={u.title}
         subtitle={<UnitStatusPill status={u.status} />}
-        actions={aguavista.enabled && dev.data?.name.toLowerCase() === "aguavista" && <ButtonLink href={`/aguavista?lote=${u.id}`}>Ver en el master plan</ButtonLink>}
+        actions={
+          <>
+            {aguavista.enabled && dev.data?.name.toLowerCase() === "aguavista" && <ButtonLink href={`/aguavista?lote=${u.id}`}>Ver en el master plan</ButtonLink>}
+            {u.status !== "vendido" && (
+              <ButtonLink href={`/leads/nuevo?unidad=${u.id}${u.development_id ? `&desarrollo=${u.development_id}` : ""}`} variant="primary">
+                Nuevo lead
+              </ButtonLink>
+            )}
+          </>
+        }
       />
       <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="self-start overflow-hidden">

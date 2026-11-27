@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { BoardSkeleton, filtersFromParams, filtersToQuery, LeadCard, LeadFiltersBar, StagePill, isStale } from "@/components/domain/leads";
-import { Avatar, Card, EmptyState, ErrorBox, PageHeader, Pill, Spinner } from "@/components/ui";
+import { Avatar, ButtonLink, Card, EmptyState, ErrorBox, PageHeader, Pill, Spinner } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
 import { errorText, useAgents, useDevelopments, useLeads, useMe, useStages, useUpdateLead, type LeadFilters } from "@/lib/api/queries";
 import type { Lead, Stage } from "@/lib/api/types";
@@ -49,6 +49,10 @@ function LeadsPage() {
         title="Leads"
         subtitle={leads.data ? `${total} ${total === 1 ? "lead" : "leads"}${stale ? ` · ${stale} sin contacto hace 7 días o más` : ""}` : " "}
         actions={
+          <>
+          <ButtonLink href="/leads/nuevo" variant="primary" className="press">
+            <Icon name="plus" size={15} /> Nuevo lead
+          </ButtonLink>
           <div role="tablist" aria-label="Vista" className="flex rounded-control border border-control bg-surface p-0.5">
             {(
               [
@@ -67,6 +71,7 @@ function LeadsPage() {
               </button>
             ))}
           </div>
+          </>
         }
       />
 

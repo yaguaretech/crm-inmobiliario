@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { StagePill } from "@/components/domain/leads";
-import { Button, Card, CardHeader, EmptyState, ErrorBox, Facts, Field, Input, PageHeader, Spinner, Textarea } from "@/components/ui";
+import { Button, ButtonLink, Card, CardHeader, EmptyState, ErrorBox, Facts, Field, Input, PageHeader, Spinner, Textarea } from "@/components/ui";
 import { errorText, isStatus, useClient, useStages, useUpdateClient } from "@/lib/api/queries";
 import type { ClientDetail } from "@/lib/api/types";
 import { ago, CHANNEL_LABEL } from "@/lib/format";
@@ -34,7 +34,16 @@ export default function ClientPage() {
         crumbs={[{ label: "Clientes", href: "/clientes" }, { label: c.name }]}
         title={c.name}
         subtitle={`${c.leads.length} ${c.leads.length === 1 ? "lead" : "leads"} · cliente desde ${ago(c.created_at)}`}
-        actions={!editing && <Button onClick={() => setEditing(true)}>Editar datos</Button>}
+        actions={
+          !editing && (
+            <>
+              <Button onClick={() => setEditing(true)}>Editar datos</Button>
+              <ButtonLink href={`/leads/nuevo?telefono=${encodeURIComponent(c.phone)}`} variant="primary">
+                Nueva consulta
+              </ButtonLink>
+            </>
+          )
+        }
       />
 
       <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">

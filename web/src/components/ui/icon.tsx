@@ -16,6 +16,13 @@ const paths = {
   arrow: "M5 12h14M13 6l6 6-6 6",
   plus: "M12 5v14M5 12h14",
   alert: "M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0",
+  note: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5",
+  chat: "M4 5h16v11H9l-5 4z",
+  pin: "M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
+  cash: "M3 7h18v10H3zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M6 10v4M18 10v4",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
+  flag: "M5 21V4M5 4h11l-2 4 2 4H5",
+  step: "M5 12h10M11 6l6 6-6 6M19 5v14",
 } as const;
 
 export type IconName = keyof typeof paths;

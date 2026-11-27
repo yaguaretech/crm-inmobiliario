@@ -146,6 +146,69 @@ export interface paths {
         patch: operations["updateLead"];
         trace?: never;
     };
+    "/interaction-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tipos de interacción de la organización, en orden. Son datos (tabla `interaction_types`), no un enum:
+         *     cada organización puede sumar los suyos. `fields` dice qué guarda `details` para ese tipo.
+         *     Los tipos `system` (cambio de etapa) los crea la API, no el asesor.
+         *      */
+        get: operations["listInteractionTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/leads/{lead_id}/interactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        /** Interacciones del lead, la más reciente primero. Todos los asesores de la organización las ven. */
+        get: operations["listLeadInteractions"];
+        put?: never;
+        /** Registra lo que pasó con el lead. El autor sale del token. Mismo permiso que editar el lead:
+         *     el admin en cualquier lead, el asesor solo en los suyos (403). Actualiza `lead.last_interaction_at`
+         *     si `occurred_at` es más reciente. Un tipo de otra organización, un tipo `system` o `details`
+         *     que no corresponden a `fields` responden 422.
+         *      */
+        post: operations["createInteraction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{client_id}/interactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        /** Historial consolidado del cliente, la unión de las interacciones de todos sus leads, la más reciente primero. */
+        get: operations["listClientInteractions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/developments": {
         parameters: {
             query?: never;
@@ -411,6 +474,8 @@ export interface components {
             /** @description Asesor: siempre queda asignado a sí mismo */
             assigned_agent_id?: string | null;
             created_via?: components["schemas"]["CreatedVia"];
+            /** @description Primera nota: la API la guarda como interacción `nota` en la misma transacción */
+            note?: string | null;
         };
         LeadPatch: {
             stage_id?: string;
@@ -441,6 +506,59 @@ export interface components {
             updated_at: string;
             /** Format: date-time */
             last_interaction_at: string | null;
+        };
+        /**
+         * @description Qué guarda `details`: `none` nada; `amount` {amount, currency}; `financing` {plan_name?, down_payment,
+         *     installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id} (solo la API).
+         *
+         * @enum {string}
+         */
+        InteractionFields: "none" | "amount" | "financing" | "stage_change";
+        InteractionType: {
+            id: string;
+            /** @description Estable para el código: nota, llamada, mensaje, visita, presupuesto, financiacion, oferta, cambio_etapa */
+            key: string;
+            name: string;
+            position: number;
+            fields: components["schemas"]["InteractionFields"];
+            system: boolean;
+        };
+        InteractionInput: {
+            type_id: string;
+            /** @description Texto libre; obligatorio en tipos con fields = none */
+            body?: string | null;
+            /** @description Según `fields` del tipo */
+            details?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description Cuándo pasó; por defecto, ahora. No puede ser futuro.
+             */
+            occurred_at?: string | null;
+        };
+        Interaction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            lead_id: string;
+            /** @description Inmueble del lead; viene en el historial del cliente */
+            lead_label?: string | null;
+            type: {
+                id: string;
+                key: string;
+                name: string;
+                fields: components["schemas"]["InteractionFields"];
+            };
+            body: string | null;
+            details: {
+                [key: string]: unknown;
+            };
+            author: components["schemas"]["Agent"] | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: date-time */
+            created_at: string;
         };
         Development: {
             id: string;
@@ -870,6 +988,102 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
+        };
+    };
+    listInteractionTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InteractionType"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listLeadInteractions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Interaction"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createInteraction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InteractionInput"];
+            };
+        };
+        responses: {
+            /** @description Creada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Interaction"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    listClientInteractions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Interaction"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     listDevelopments: {

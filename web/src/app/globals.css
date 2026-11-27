@@ -350,6 +350,18 @@ a {
   animation: menu-in 180ms var(--ease-out);
 }
 
+/* A row the user just added: arrives, then its highlight fades so it settles into the list. */
+@keyframes fresh-bg {
+  from {
+    background-color: var(--brand-soft);
+  }
+}
+.anim-fresh {
+  animation:
+    rise var(--dur-slow) var(--ease-out) backwards,
+    fresh-bg 1.8s var(--ease-out) 300ms backwards;
+}
+
 /* Current step of the pipeline: one ping when it becomes current. */
 @keyframes ping-once {
   from {

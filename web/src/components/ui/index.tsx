@@ -171,3 +171,28 @@ export function Facts({ items }: { items: Array<[string, ReactNode]> }) {
     </dl>
   );
 }
+
+// ───────── Choice chips ─────────
+/** A short single choice shown all at once (channel, operation, interaction type). */
+export function Chips<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: Array<[T, ReactNode]>; onChange: (v: T) => void; disabled?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          disabled={disabled}
+          onClick={() => onChange(v)}
+          className={cn(
+            "press h-8 rounded-full border px-3 text-[13px] transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50",
+            value === v ? "border-brand bg-brand text-brand-ink font-medium" : "border-border bg-surface text-muted hover:border-control hover:text-text",
+          )}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}

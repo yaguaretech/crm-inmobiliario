@@ -39,6 +39,7 @@ export default function DevelopmentPage() {
         actions={
           <>
             {isAguavista && <ButtonLink href="/aguavista">Ver master plan</ButtonLink>}
+            <ButtonLink href={`/leads/nuevo?desarrollo=${d.id}`}>Nuevo lead</ButtonLink>
             <ButtonLink href={`/leads?development_id=${d.id}&vista=lista`} variant="primary">
               {d.open_lead_count} {d.open_lead_count === 1 ? "lead abierto" : "leads abiertos"}
             </ButtonLink>

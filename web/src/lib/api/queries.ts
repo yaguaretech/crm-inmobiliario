@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { AguavistaLot, Channel, ClientInput, ClientPatch, LeadPatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
+import type { AguavistaLot, Channel, ClientInput, ClientPatch, Interaction, InteractionInput, LeadInput, LeadPatch, ModuleKey, Problem, UnitKind, UnitStatus } from "./types";
 
 /** Data hooks over the typed client. Every call goes through the contract (openapi-v1.yaml). */
 
@@ -54,6 +54,15 @@ export const useClients = (q: string) =>
 export const useClient = (id: string) =>
   useQuery({ queryKey: ["client", id], queryFn: () => unwrap(api.GET("/clients/{client_id}", { params: { path: { client_id: id } } })), retry: false, enabled: !!id });
 
+/** Exact match by phone within the organization: the duplicate check of the new-lead form. */
+export const useClientByPhone = (phone: string) =>
+  useQuery({
+    queryKey: ["clients", "phone", phone],
+    queryFn: () => unwrap(api.GET("/clients", { params: { query: { phone } } })).then((rows) => rows[0] ?? null),
+    enabled: phone.replace(/\D/g, "").length >= 6,
+    staleTime: 30_000,
+  });
+
 export function useCreateClient() {
   const qc = useQueryClient();
   return useMutation({
@@ -103,6 +112,55 @@ export function useUpdateLead() {
       qc.setQueryData(["lead", lead.id], lead);
       qc.invalidateQueries({ queryKey: ["leads"] });
       qc.invalidateQueries({ queryKey: ["client", lead.client.id] });
+      qc.invalidateQueries({ queryKey: ["clients"] });
+      // A stage change is logged as an interaction.
+      qc.invalidateQueries({ queryKey: ["interactions"] });
+    },
+  });
+}
+
+export function useCreateLead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: LeadInput) => unwrap(api.POST("/leads", { body })),
+    onSuccess: (lead) => {
+      qc.setQueryData(["lead", lead.id], lead);
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["clients"] });
+      qc.invalidateQueries({ queryKey: ["client", lead.client.id] });
+      qc.invalidateQueries({ queryKey: ["aguavista", "lots"] });
+    },
+  });
+}
+
+// ───────── interactions ─────────
+
+export const useInteractionTypes = () =>
+  useQuery({ queryKey: ["interaction-types"], queryFn: () => unwrap(api.GET("/interaction-types")), staleTime: 10 * 60_000 });
+
+export const useLeadInteractions = (leadId: string) =>
+  useQuery({
+    queryKey: ["interactions", "lead", leadId],
+    queryFn: () => unwrap(api.GET("/leads/{lead_id}/interactions", { params: { path: { lead_id: leadId } } })),
+    enabled: !!leadId,
+  });
+
+export const useClientInteractions = (clientId: string) =>
+  useQuery({
+    queryKey: ["interactions", "client", clientId],
+    queryFn: () => unwrap(api.GET("/clients/{client_id}/interactions", { params: { path: { client_id: clientId } } })),
+    enabled: !!clientId,
+  });
+
+export function useCreateInteraction(leadId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: InteractionInput) => unwrap(api.POST("/leads/{lead_id}/interactions", { params: { path: { lead_id: leadId } }, body })),
+    onSuccess: (it: Interaction) => {
+      qc.setQueryData<Interaction[]>(["interactions", "lead", leadId], (prev) => (prev ? [it, ...prev].sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)) : prev));
+      qc.invalidateQueries({ queryKey: ["lead", leadId] });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["interactions", "client"] });
       qc.invalidateQueries({ queryKey: ["clients"] });
     },
   });

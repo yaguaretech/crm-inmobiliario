@@ -8,6 +8,9 @@ import type {
   ClientPatch,
   ClientSummary,
   Development,
+  Interaction,
+  InteractionInput,
+  InteractionType,
   Lead,
   LeadInput,
   LeadPatch,
@@ -17,7 +20,7 @@ import type {
 } from "@/lib/api/types";
 
 import { db, newId, normalizePhone, nowIso, save } from "./db";
-import type { AguavistaLotRecord, ClientRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
+import type { AguavistaLotRecord, ClientRecord, InteractionRecord, InteractionTypeRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
 
 /**
  * Mock of the FastAPI backend, answering docs/api/openapi-v1.yaml with the same rules:
@@ -142,6 +145,51 @@ function toClientSummary(c: ClientRecord): ClientSummary {
 function toDevelopment(org_id: string, d: { id: string; name: string; city: string; address: string | null; status: string | null; cover_url: string | null }): Development {
   const units = db().units.filter((u) => u.org_id === org_id && u.development_id === d.id);
   return { id: d.id, name: d.name, city: d.city, address: d.address, status: d.status, cover_url: d.cover_url, unit_count: units.length, available_count: units.filter((u) => u.status === "disponible").length };
+}
+
+const toInteractionType = ({ org_id: _org, ...t }: InteractionTypeRecord): InteractionType => t;
+
+function toInteraction(i: InteractionRecord, withLead = false): Interaction {
+  const t = db().interaction_types.find((x) => x.id === i.type_id)!;
+  const author = i.author_id ? db().users.find((u) => u.id === i.author_id) : undefined;
+  const lead = withLead ? db().leads.find((l) => l.id === i.lead_id) : undefined;
+  return {
+    id: i.id,
+    lead_id: i.lead_id,
+    lead_label: lead ? (propertyRef(lead.org_id, lead)?.label ?? null) : null,
+    type: { id: t.id, key: t.key, name: t.name, fields: t.fields },
+    body: i.body,
+    details: i.details,
+    author: author ? toAgent(author) : null,
+    occurred_at: i.occurred_at,
+    created_at: i.created_at,
+  };
+}
+
+const newestFirst = (a: InteractionRecord, b: InteractionRecord) => b.occurred_at.localeCompare(a.occurred_at) || b.created_at.localeCompare(a.created_at);
+
+const isNum = (v: unknown, min = 0) => typeof v === "number" && Number.isFinite(v) && v >= min;
+const CURRENCIES = new Set(["USD", "PYG", "ARS"]);
+
+/** `details` must match the type's `fields`; returns the cleaned object or an error text. */
+function cleanDetails(t: InteractionTypeRecord, d: Record<string, unknown> = {}): Record<string, unknown> | string {
+  if (t.fields === "none") return {};
+  if (!CURRENCIES.has(d.currency as string)) return "Elegí la moneda";
+  if (t.fields === "amount") return isNum(d.amount, 1) ? { amount: d.amount, currency: d.currency } : "Cargá un monto mayor a cero";
+  if (t.fields === "financing") {
+    if (!isNum(d.down_payment) || !isNum(d.installments, 1) || !isNum(d.installment, 1)) return "Completá anticipo, cantidad de cuotas y valor de la cuota";
+    return { plan_name: typeof d.plan_name === "string" && d.plan_name.trim() ? d.plan_name.trim() : null, down_payment: d.down_payment, installments: Math.round(d.installments as number), installment: d.installment, currency: d.currency };
+  }
+  return "Tipo inválido";
+}
+
+/** Same write path the API uses for user and system entries; keeps last_interaction_at current. */
+function logInteraction(lead: LeadRecord, type_key: string, fields: Omit<InteractionRecord, "id" | "org_id" | "lead_id" | "type_id" | "created_at">): InteractionRecord {
+  const type = db().interaction_types.find((t) => t.org_id === lead.org_id && t.key === type_key)!;
+  const row: InteractionRecord = { id: newId("int"), org_id: lead.org_id, lead_id: lead.id, type_id: type.id, created_at: nowIso(), ...fields };
+  db().interactions.push(row);
+  if (!lead.last_interaction_at || row.occurred_at > lead.last_interaction_at) lead.last_interaction_at = row.occurred_at;
+  return row;
 }
 
 const includes = (hay: string | null | undefined, q: string) => (hay ?? "").toLowerCase().includes(q.toLowerCase());
@@ -283,6 +331,8 @@ export const handlers = [
       const now = nowIso();
       const row: LeadRecord = { id: newId("lead"), org_id: org, client_id: body.client_id, unit_id: body.unit_id ?? null, development_id: body.development_id ?? null, channel: body.channel, operation: body.operation, stage_id, assigned_agent_id: assigned, created_via: body.created_via ?? "formulario", created_at: now, updated_at: now, last_interaction_at: null };
       db().leads.push(row);
+      const note = body.note?.trim();
+      if (note) logInteraction(row, "nota", { body: note, details: {}, author_id: ctx.user.id, occurred_at: now });
       save();
       return HttpResponse.json(toLead(row), { status: 201 });
     }),
@@ -314,9 +364,61 @@ export const handlers = [
       if (body.operation && !validOperation.has(body.operation)) return problem(422, "Operación inválida", "invalid");
       if (body.unit_id && !db().units.some((u) => u.id === body.unit_id && u.org_id === org)) return notFound();
       if (body.development_id && !db().developments.some((d) => d.id === body.development_id && d.org_id === org)) return notFound();
+      const from = l.stage_id;
       Object.assign(l, body, { updated_at: nowIso() });
+      if (body.stage_id && body.stage_id !== from)
+        logInteraction(l, "cambio_etapa", { body: null, details: { from_stage_id: from, to_stage_id: body.stage_id }, author_id: ctx.user.id, occurred_at: l.updated_at });
       save();
       return HttpResponse.json(toLead(l));
+    }),
+  ),
+
+  // ── interactions
+  http.get(
+    `${API}/interaction-types`,
+    authed(({ ctx }) =>
+      HttpResponse.json(db().interaction_types.filter((t) => t.org_id === ctx.org.id).sort((a, b) => a.position - b.position).map(toInteractionType)),
+    ),
+  ),
+
+  http.get(
+    `${API}/leads/:id/interactions`,
+    authed(({ params, ctx }) => {
+      const l = db().leads.find((x) => x.id === params.id && x.org_id === ctx.org.id);
+      if (!l) return notFound();
+      return HttpResponse.json(db().interactions.filter((i) => i.lead_id === l.id).sort(newestFirst).map((i) => toInteraction(i)));
+    }),
+  ),
+
+  http.post(
+    `${API}/leads/:id/interactions`,
+    authed(async ({ request, params, ctx }) => {
+      const l = db().leads.find((x) => x.id === params.id && x.org_id === ctx.org.id);
+      if (!l) return notFound();
+      if (ctx.user.role !== "admin" && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés registrar interacciones en los leads que tenés asignados", "forbidden");
+      const body = (await request.json()) as InteractionInput;
+      const type = db().interaction_types.find((t) => t.id === body.type_id && t.org_id === ctx.org.id);
+      if (!type || type.system) return problem(422, "Tipo de interacción inválido", "invalid");
+      const text = body.body?.trim() || null;
+      if (type.fields === "none" && !text) return problem(422, "Escribí qué pasó", "invalid");
+      const details = cleanDetails(type, body.details);
+      if (typeof details === "string") return problem(422, details, "invalid");
+      const occurred_at = body.occurred_at ?? nowIso();
+      if (Number.isNaN(Date.parse(occurred_at)) || Date.parse(occurred_at) > Date.now() + 60_000) return problem(422, "La fecha no puede ser futura", "invalid");
+      const row = logInteraction(l, type.key, { body: text, details, author_id: ctx.user.id, occurred_at: new Date(occurred_at).toISOString() });
+      l.updated_at = nowIso();
+      save();
+      return HttpResponse.json(toInteraction(row), { status: 201 });
+    }),
+  ),
+
+  http.get(
+    `${API}/clients/:id/interactions`,
+    authed(({ params, ctx }) => {
+      const c = db().clients.find((x) => x.id === params.id && x.org_id === ctx.org.id);
+      if (!c) return notFound();
+      const leadIds = new Set(db().leads.filter((l) => l.client_id === c.id && l.org_id === ctx.org.id).map((l) => l.id));
+      return HttpResponse.json(db().interactions.filter((i) => leadIds.has(i.lead_id)).sort(newestFirst).map((i) => toInteraction(i, true)));
     }),
   ),
 

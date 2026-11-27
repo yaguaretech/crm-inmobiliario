@@ -28,6 +28,7 @@ tags:
   - name: organización
   - name: clientes
   - name: leads
+  - name: interacciones
   - name: catálogo
 
 paths:
@@ -170,6 +171,62 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Invalid" }
+
+  /interaction-types:
+    get:
+      tags: [interacciones]
+      operationId: listInteractionTypes
+      summary: |
+        Tipos de interacción de la organización, en orden. Son datos (tabla `interaction_types`), no un enum:
+        cada organización puede sumar los suyos. `fields` dice qué guarda `details` para ese tipo.
+        Los tipos `system` (cambio de etapa) los crea la API, no el asesor.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InteractionType" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /leads/{lead_id}/interactions:
+    parameters:
+      - { name: lead_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [interacciones]
+      operationId: listLeadInteractions
+      summary: Interacciones del lead, la más reciente primero. Todos los asesores de la organización las ven.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Interaction" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [interacciones]
+      operationId: createInteraction
+      summary: |
+        Registra lo que pasó con el lead. El autor sale del token. Mismo permiso que editar el lead:
+        el admin en cualquier lead, el asesor solo en los suyos (403). Actualiza `lead.last_interaction_at`
+        si `occurred_at` es más reciente. Un tipo de otra organización, un tipo `system` o `details`
+        que no corresponden a `fields` responden 422.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InteractionInput" } } }
+      responses:
+        "201": { description: Creada, content: { application/json: { schema: { $ref: "#/components/schemas/Interaction" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /clients/{client_id}/interactions:
+    parameters:
+      - { name: client_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [interacciones]
+      operationId: listClientInteractions
+      summary: Historial consolidado del cliente, la unión de las interacciones de todos sus leads, la más reciente primero.
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Interaction" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /developments:
     get:
@@ -421,6 +478,7 @@ components:
         stage_id: { type: [string, "null"], description: Si se omite, la primera etapa }
         assigned_agent_id: { type: [string, "null"], description: "Asesor: siempre queda asignado a sí mismo" }
         created_via: { $ref: "#/components/schemas/CreatedVia" }
+        note: { type: [string, "null"], description: "Primera nota: la API la guarda como interacción `nota` en la misma transacción" }
 
     LeadPatch:
       type: object
@@ -453,6 +511,54 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         last_interaction_at: { type: [string, "null"], format: date-time }
+
+    InteractionFields:
+      type: string
+      enum: [none, amount, financing, stage_change]
+      description: |
+        Qué guarda `details`: `none` nada; `amount` {amount, currency}; `financing` {plan_name?, down_payment,
+        installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id} (solo la API).
+
+    InteractionType:
+      type: object
+      required: [id, key, name, position, fields, system]
+      properties:
+        id: { type: string }
+        key: { type: string, description: "Estable para el código: nota, llamada, mensaje, visita, presupuesto, financiacion, oferta, cambio_etapa" }
+        name: { type: string }
+        position: { type: integer }
+        fields: { $ref: "#/components/schemas/InteractionFields" }
+        system: { type: boolean }
+
+    InteractionInput:
+      type: object
+      required: [type_id]
+      properties:
+        type_id: { type: string }
+        body: { type: [string, "null"], description: "Texto libre; obligatorio en tipos con fields = none" }
+        details: { type: object, additionalProperties: true, description: "Según `fields` del tipo" }
+        occurred_at: { type: [string, "null"], format: date-time, description: "Cuándo pasó; por defecto, ahora. No puede ser futuro." }
+
+    Interaction:
+      type: object
+      required: [id, lead_id, type, body, details, author, occurred_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        lead_id: { type: string, format: uuid }
+        lead_label: { type: [string, "null"], description: "Inmueble del lead; viene en el historial del cliente" }
+        type:
+          type: object
+          required: [id, key, name, fields]
+          properties:
+            id: { type: string }
+            key: { type: string }
+            name: { type: string }
+            fields: { $ref: "#/components/schemas/InteractionFields" }
+        body: { type: [string, "null"] }
+        details: { type: object, additionalProperties: true }
+        author: { oneOf: [{ $ref: "#/components/schemas/Agent" }, { type: "null" }] }
+        occurred_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
 
     Development:
       type: object

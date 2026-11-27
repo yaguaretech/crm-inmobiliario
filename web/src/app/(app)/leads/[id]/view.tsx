@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { InteractionComposer, InteractionTimeline } from "@/components/domain/interactions";
 import { StagePill, StageTrack, isStale } from "@/components/domain/leads";
 import { Card, CardHeader, EmptyState, ErrorBox, Facts, Field, PageHeader, Pill, Select, Spinner } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
-import { errorText, isStatus, useAgents, useLead, useMe, useStages, useUpdateLead } from "@/lib/api/queries";
+import { errorText, isStatus, useAgents, useInteractionTypes, useLead, useLeadInteractions, useMe, useStages, useUpdateLead } from "@/lib/api/queries";
 import type { Channel, LeadPatch, Operation } from "@/lib/api/types";
 import { ago, CHANNEL_LABEL, CREATED_VIA_LABEL } from "@/lib/format";
 import { useRouteId } from "@/lib/routing/use-route-id";
@@ -18,6 +19,9 @@ export default function LeadPage() {
   const stages = useStages();
   const agents = useAgents();
   const update = useUpdateLead();
+  const types = useInteractionTypes();
+  const interactions = useLeadInteractions(id);
+  const [fresh, setFresh] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (lead.error)
@@ -71,6 +75,27 @@ export default function LeadPage() {
           </Card>
 
           <Card className="anim-rise" style={{ ["--i" as string]: 1 }}>
+            <CardHeader
+              title="Interacciones"
+              subtitle={canEdit ? "Registrá lo que pasa con el lead: queda con tu nombre y la fecha." : "Solo lectura: este lead está asignado a otro asesor."}
+              action={interactions.data && <span className="tabular text-small text-muted">{interactions.data.length}</span>}
+            />
+            {canEdit && types.data && <InteractionComposer leadId={l.id} types={types.data} onCreated={setFresh} />}
+            {interactions.error ? (
+              <div className="p-4">
+                <ErrorBox>{errorText(interactions.error)}</ErrorBox>
+              </div>
+            ) : !interactions.data ? (
+              <div className="space-y-3 p-4">
+                {[0, 1, 2].map((k) => (
+                  <div key={k} className="skeleton h-12" />
+                ))}
+              </div>
+            ) : (
+              <InteractionTimeline items={interactions.data} stages={stages.data} fresh={fresh} />
+            )}
+          </Card>
+          <Card className="anim-rise" style={{ ["--i" as string]: 2 }}>
             <CardHeader title="Seguimiento" subtitle={canEdit ? undefined : "Solo lectura: este lead está asignado a otro asesor."} />
             <div className="grid gap-4 p-4 sm:grid-cols-2">
               <Field label="Etapa">
@@ -110,10 +135,6 @@ export default function LeadPage() {
             </div>
           </Card>
 
-          <Card className="anim-rise" style={{ ["--i" as string]: 2 }}>
-            <CardHeader title="Interacciones" subtitle="Notas, llamadas, visitas, presupuestos y financiación." />
-            <EmptyState title="Llega en el Sprint 02">Acá se va a registrar todo lo que pasa con el lead, con autor y fecha.</EmptyState>
-          </Card>
         </div>
 
         <div className="space-y-5">

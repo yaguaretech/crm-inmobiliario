@@ -10,7 +10,7 @@ import solari from "./fixtures/solari.json";
  * - Solari Bienes Raíces: catalog surveyed from its website, the `aguavista` module on.
  * - Inmobiliaria Río Claro: fictitious demo organization, no optional modules.
  */
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 export type OrgRecord = { id: string; slug: string; name: string; branding: Branding };
 export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
@@ -80,6 +80,20 @@ export type AguavistaLotRecord = {
   approximate: boolean;
 };
 
+export type InteractionFields = "none" | "amount" | "financing" | "stage_change";
+export type InteractionTypeRecord = { id: string; org_id: string; key: string; name: string; position: number; fields: InteractionFields; system: boolean };
+export type InteractionRecord = {
+  id: string;
+  org_id: string;
+  lead_id: string;
+  type_id: string;
+  body: string | null;
+  details: Record<string, unknown>;
+  author_id: string | null;
+  occurred_at: string;
+  created_at: string;
+};
+
 export type MockDb = {
   version: number;
   organizations: OrgRecord[];
@@ -91,6 +105,8 @@ export type MockDb = {
   developments: DevelopmentRecord[];
   units: UnitRecord[];
   aguavista_lots: AguavistaLotRecord[];
+  interaction_types: InteractionTypeRecord[];
+  interactions: InteractionRecord[];
 };
 
 export const ORG_SOLARI = "org-solari";
@@ -109,6 +125,21 @@ const DEFAULT_STAGES: Array<[string, string, StageRecord["kind"]]> = [
 /** What the organization onboarding script will do: default stages per organization. */
 export const stagesFor = (org_id: string): StageRecord[] =>
   DEFAULT_STAGES.map(([key, name, kind], i) => ({ id: `${org_id}:${key}`, org_id, name, position: i, kind }));
+
+const DEFAULT_INTERACTION_TYPES: Array<[string, string, InteractionFields, boolean]> = [
+  ["nota", "Nota", "none", false],
+  ["llamada", "Llamada", "none", false],
+  ["mensaje", "Mensaje", "none", false],
+  ["visita", "Visita", "none", false],
+  ["presupuesto", "Presupuesto", "amount", false],
+  ["financiacion", "Financiación", "financing", false],
+  ["oferta", "Oferta", "amount", false],
+  ["cambio_etapa", "Cambio de etapa", "stage_change", true],
+];
+
+/** Also part of onboarding: the default interaction types, editable per organization later. */
+export const interactionTypesFor = (org_id: string): InteractionTypeRecord[] =>
+  DEFAULT_INTERACTION_TYPES.map(([key, name, fields, system], i) => ({ id: `${org_id}:it-${key}`, org_id, key, name, position: i, fields, system }));
 
 /** Demo users. In production they are Supabase users with a membership. */
 export const USERS: UserRecord[] = [
@@ -171,6 +202,53 @@ function demoRows(): Pick<MockDb, "clients" | "leads" | "developments" | "units"
   return { developments, units, clients, leads };
 }
 
+/** What happened with each seed lead, so the timeline is not empty in the demo. */
+const STAGE_STORY: Record<string, Array<[string, string]>> = {
+  "st-new": [],
+  "st-contacted": [["llamada", "Primer contacto. Pidió precio y formas de pago."]],
+  "st-visit-scheduled": [
+    ["llamada", "Primer contacto. Le interesa conocer el lugar."],
+    ["mensaje", "Le mandé fotos y ubicación. Agendamos visita para el sábado."],
+  ],
+  "st-visit-done": [
+    ["mensaje", "Confirmó la visita por WhatsApp."],
+    ["visita", "Recorrimos el lugar con la familia. Les gustó, quieren ver números."],
+  ],
+  "st-offer": [
+    ["visita", "Visita hecha. Quiere financiar."],
+    ["presupuesto", "Le pasé el presupuesto con el precio de lista."],
+    ["oferta", "Ofreció un poco menos, pago contado del anticipo."],
+  ],
+  "st-won": [
+    ["visita", "Segunda visita con el escribano."],
+    ["nota", "Firmó la reserva. Coordinamos la boleta."],
+  ],
+  "st-lost": [["nota", "Compró en otro lado. Dejar para futuras novedades."]],
+};
+
+function seedInteractions(leads: LeadRecord[], units: UnitRecord[]): InteractionRecord[] {
+  const rows: InteractionRecord[] = [];
+  for (const l of leads) {
+    let story = STAGE_STORY[l.stage_id.split(":")[1]] ?? [];
+    // A last interaction must have an interaction behind it: the first inbound message.
+    if (story.length === 0 && l.last_interaction_at) story = [["mensaje", `Consulta entrante por ${l.channel}: pidió más información.`]];
+    if (story.length === 0) continue;
+    const end = new Date(l.last_interaction_at ?? l.updated_at).getTime();
+    const start = new Date(l.created_at).getTime();
+    const unit = units.find((u) => u.id === l.unit_id);
+    story.forEach(([key, body], i) => {
+      // Spread the story between creation and the last interaction; the last one lands on it.
+      const at = new Date(start + ((end - start) * (i + 1)) / story.length).toISOString();
+      const details: Record<string, unknown> =
+        (key === "presupuesto" || key === "oferta") && unit?.price
+          ? { amount: key === "oferta" ? Math.round(unit.price * 0.93) : unit.price, currency: unit.currency }
+          : {};
+      rows.push({ id: `${l.id}-it-${i}`, org_id: l.org_id, lead_id: l.id, type_id: `${l.org_id}:it-${key}`, body, details, author_id: l.assigned_agent_id, occurred_at: at, created_at: at });
+    });
+  }
+  return rows;
+}
+
 export function createSeed(): MockDb {
   return withAssetPaths(rawSeed());
 }
@@ -226,6 +304,8 @@ function rawSeed(): MockDb {
     leads: [...s.leads, ...d.leads],
     developments: [...s.developments, ...d.developments],
     units: [...s.units, ...d.units],
+    interaction_types: [...interactionTypesFor(ORG_SOLARI), ...interactionTypesFor(ORG_DEMO)],
+    interactions: seedInteractions([...s.leads, ...d.leads], [...s.units, ...d.units]),
     aguavista_lots: solari.aguavista_lots.map(({ sample: _s, ...l }) => ({
       ...l,
       org_id: ORG_SOLARI,

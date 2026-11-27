@@ -32,3 +32,7 @@ export type DevelopmentDetail = S["DevelopmentDetail"];
 export type Unit = S["Unit"];
 export type AguavistaPlan = S["AguavistaPlan"];
 export type AguavistaLot = S["AguavistaLot"];
+export type InteractionFields = S["InteractionFields"];
+export type InteractionType = S["InteractionType"];
+export type InteractionInput = S["InteractionInput"];
+export type Interaction = S["Interaction"];

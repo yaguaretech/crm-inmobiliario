@@ -166,3 +166,77 @@ describe("filtros de leads", () => {
     expect(q.map((l) => l.client.name)).toContain("Marcos Benítez");
   });
 });
+
+describe("interacciones", () => {
+  type It = { id: string; key: string; system: boolean; fields: string };
+  type Int = { id: string; lead_id: string; type: { key: string }; body: string | null; details: Record<string, unknown>; author: { id: string } | null; occurred_at: string; lead_label?: string | null };
+  const typeId = async (user: string, key: string) => (await call<It[]>(user, "GET", "/interaction-types")).data.find((t) => t.key === key)!.id;
+  const leadOf = async (agent: string) => (await call<Lead[]>(SOLARI_ADMIN, "GET", `/leads?agent_id=${agent}`)).data[0];
+
+  it("los tipos son de cada organización y el de sistema viene marcado", async () => {
+    const solari = (await call<It[]>(SOLARI_AGENT, "GET", "/interaction-types")).data;
+    const rc = (await call<It[]>(RC_ADMIN, "GET", "/interaction-types")).data;
+    expect(solari.map((t) => t.key)).toEqual(["nota", "llamada", "mensaje", "visita", "presupuesto", "financiacion", "oferta", "cambio_etapa"]);
+    expect(solari.find((t) => t.key === "cambio_etapa")!.system).toBe(true);
+    expect(rc.every((t) => t.id.startsWith("org-rioclaro:"))).toBe(true);
+  });
+
+  it("el asesor registra en sus leads, actualiza la última interacción y figura como autor", async () => {
+    const lead = await leadOf(SOLARI_AGENT);
+    const r = await call<Int>(SOLARI_AGENT, "POST", `/leads/${lead.id}/interactions`, { type_id: await typeId(SOLARI_AGENT, "llamada"), body: "Lo llamé, pide fotos" });
+    expect(r.status).toBe(201);
+    expect(r.data.author?.id).toBe(SOLARI_AGENT);
+    const list = (await call<Int[]>(SOLARI_AGENT, "GET", `/leads/${lead.id}/interactions`)).data;
+    expect(list[0].id).toBe(r.data.id);
+    expect((await call<Lead>(SOLARI_AGENT, "GET", `/leads/${lead.id}`)).data.last_interaction_at).toBe(r.data.occurred_at);
+  });
+
+  it("en un lead ajeno responde 403; en otra organización, 404", async () => {
+    const theirs = await leadOf(SOLARI_OTHER_AGENT);
+    const nota = await typeId(SOLARI_AGENT, "nota");
+    expect((await call(SOLARI_AGENT, "POST", `/leads/${theirs.id}/interactions`, { type_id: nota, body: "x" })).status).toBe(403);
+    expect((await call(RC_ADMIN, "GET", `/leads/${theirs.id}/interactions`)).status).toBe(404);
+    expect((await call(RC_ADMIN, "POST", `/leads/${theirs.id}/interactions`, { type_id: await typeId(RC_ADMIN, "nota"), body: "x" })).status).toBe(404);
+  });
+
+  it("valida tipo y detalles", async () => {
+    const lead = await leadOf(SOLARI_AGENT);
+    const post = (b: object) => call(SOLARI_AGENT, "POST", `/leads/${lead.id}/interactions`, b);
+    expect((await post({ type_id: await typeId(RC_ADMIN, "nota"), body: "x" })).status).toBe(422);
+    expect((await post({ type_id: await typeId(SOLARI_AGENT, "cambio_etapa") })).status).toBe(422);
+    expect((await post({ type_id: await typeId(SOLARI_AGENT, "nota"), body: "  " })).status).toBe(422);
+    const presupuesto = await typeId(SOLARI_AGENT, "presupuesto");
+    expect((await post({ type_id: presupuesto, details: { amount: 0, currency: "USD" } })).status).toBe(422);
+    const ok = await call<Int>(SOLARI_AGENT, "POST", `/leads/${lead.id}/interactions`, { type_id: presupuesto, details: { amount: 45000, currency: "USD", extra: 1 } });
+    expect(ok.status).toBe(201);
+    expect(ok.data.details).toEqual({ amount: 45000, currency: "USD" });
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    expect((await post({ type_id: await typeId(SOLARI_AGENT, "nota"), body: "x", occurred_at: future })).status).toBe(422);
+  });
+
+  it("cambiar la etapa deja registro con la etapa anterior y la nueva", async () => {
+    const lead = await leadOf(SOLARI_AGENT);
+    await call(SOLARI_AGENT, "PATCH", `/leads/${lead.id}`, { stage_id: "org-solari:st-visit-done" });
+    const last = (await call<Int[]>(SOLARI_AGENT, "GET", `/leads/${lead.id}/interactions`)).data[0];
+    expect(last.type.key).toBe("cambio_etapa");
+    expect(last.details).toEqual({ from_stage_id: lead.stage_id, to_stage_id: "org-solari:st-visit-done" });
+  });
+
+  it("la nota del alta queda como primera interacción", async () => {
+    const client = await call<{ id: string }>(SOLARI_AGENT, "POST", "/clients", { name: "Nueva Consulta", phone: "+595 985 000 777" });
+    const r = await call<Lead>(SOLARI_AGENT, "POST", "/leads", { client_id: client.data.id, channel: "instagram", operation: "compra", note: "Vio el reel del lago" });
+    expect(r.data.last_interaction_at).not.toBeNull();
+    const list = (await call<Int[]>(SOLARI_AGENT, "GET", `/leads/${r.data.id}/interactions`)).data;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ type: { key: "nota" }, body: "Vio el reel del lago" });
+  });
+
+  it("el historial del cliente junta las interacciones de todos sus leads", async () => {
+    const lead = (await call<Lead[]>(SOLARI_ADMIN, "GET", "/leads")).data.find((l) => l.last_interaction_at)!;
+    const hist = await call<Int[]>(SOLARI_ADMIN, "GET", `/clients/${lead.client.id}/interactions`);
+    expect(hist.status).toBe(200);
+    expect(hist.data.length).toBeGreaterThan(0);
+    expect(hist.data.every((i) => "lead_label" in i)).toBe(true);
+    expect((await call(RC_ADMIN, "GET", `/clients/${lead.client.id}/interactions`)).status).toBe(404);
+  });
+});
