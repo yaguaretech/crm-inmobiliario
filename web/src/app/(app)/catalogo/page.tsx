@@ -60,7 +60,7 @@ function Developments({ q }: { q: string }) {
       </Card>
     );
   return (
-    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {devs.data.map((d, i) => (
         <li key={d.id} className="anim-rise" style={{ ["--i" as string]: i }}>
           <Link href={`/catalogo/${d.id}`} className="lift group flex h-full flex-col overflow-hidden rounded-card border border-border bg-surface hover:border-control">
@@ -108,9 +108,9 @@ function Units({ q }: { q: string }) {
   const units = useUnits({ ...f, q: q || undefined });
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <Select aria-label="Desarrollo" className="w-auto max-w-[240px]" value={f.development_id ?? ""} onChange={(e) => setF({ ...f, development_id: e.target.value || undefined })}>
-          <option value="">Todos</option>
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <Select aria-label="Desarrollo" className="w-full sm:w-auto sm:max-w-[240px]" value={f.development_id ?? ""} onChange={(e) => setF({ ...f, development_id: e.target.value || undefined })}>
+          <option value="">Desarrollo: todos</option>
           <option value="none">Reventas (sin desarrollo)</option>
           {(devs.data ?? []).map((d) => (
             <option key={d.id} value={d.id}>
@@ -118,23 +118,23 @@ function Units({ q }: { q: string }) {
             </option>
           ))}
         </Select>
-        <Select aria-label="Tipo" className="w-auto" value={f.kind ?? ""} onChange={(e) => setF({ ...f, kind: (e.target.value || undefined) as UnitKind | undefined })}>
-          <option value="">Todos los tipos</option>
+        <Select aria-label="Tipo" className="w-full sm:w-auto" value={f.kind ?? ""} onChange={(e) => setF({ ...f, kind: (e.target.value || undefined) as UnitKind | undefined })}>
+          <option value="">Tipo: todos</option>
           {Object.entries(UNIT_KIND_LABEL).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
             </option>
           ))}
         </Select>
-        <Select aria-label="Estado" className="w-auto" value={f.status ?? ""} onChange={(e) => setF({ ...f, status: (e.target.value || undefined) as UnitStatus | undefined })}>
-          <option value="">Todos los estados</option>
+        <Select aria-label="Estado" className="w-full sm:w-auto" value={f.status ?? ""} onChange={(e) => setF({ ...f, status: (e.target.value || undefined) as UnitStatus | undefined })}>
+          <option value="">Estado: todos</option>
           {Object.entries(UNIT_STATUS_LABEL).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
             </option>
           ))}
         </Select>
-        <Select aria-label="Operación" className="w-auto" value={f.operation ?? ""} onChange={(e) => setF({ ...f, operation: (e.target.value || undefined) as UnitFilters["operation"] })}>
+        <Select aria-label="Operación" className="w-full sm:w-auto" value={f.operation ?? ""} onChange={(e) => setF({ ...f, operation: (e.target.value || undefined) as UnitFilters["operation"] })}>
           <option value="">Venta y alquiler</option>
           <option value="venta">Venta</option>
           <option value="alquiler">Alquiler</option>

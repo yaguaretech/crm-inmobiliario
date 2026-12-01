@@ -31,38 +31,58 @@ export default function ClientsPage() {
           <EmptyState title={deferred ? "No encontramos clientes" : "Todavía no hay clientes"}>{deferred ? "Probá con otro nombre o teléfono." : "Los clientes se crean al cargar un lead."}</EmptyState>
         </Card>
       ) : (
-        <Card className="overflow-x-auto">
-          <table className="w-full min-w-[620px] text-left text-[13.5px]">
-            <thead className="border-b border-rule text-small text-muted">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Cliente</th>
-                <th className="px-3 py-2.5 font-medium">Teléfono</th>
-                <th className="px-3 py-2.5 font-medium">Leads</th>
-                <th className="px-3 py-2.5 font-medium">Última actividad</th>
-              </tr>
-            </thead>
-            <tbody>
+        <>
+          {/* Phones: one row per client; the phone number is a tap away inside the record. */}
+          <Card className="md:hidden">
+            <ul>
               {clients.data.map((c) => (
-                <tr key={c.id} className="border-b border-rule last:border-0 hover:bg-raised">
-                  <td className="px-4 py-2.5">
-                    <Link href={`/clientes/${c.id}`} className="font-medium hover:underline">
-                      {c.name}
-                    </Link>
-                    {c.email && <div className="text-small text-muted">{c.email}</div>}
-                  </td>
-                  <td className="px-3 py-2.5">{c.phone}</td>
-                  <td className="px-3 py-2.5">
-                    <span className="flex items-center gap-2">
-                      {c.lead_count}
+                <li key={c.id} className="border-b border-rule last:border-0">
+                  <Link href={`/clientes/${c.id}`} className="block space-y-0.5 px-4 py-3 active:bg-raised">
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="min-w-0 truncate font-medium">{c.name}</span>
                       {c.open_lead_count > 0 && <Pill tone="brand">{c.open_lead_count} abiertos</Pill>}
                     </span>
-                  </td>
-                  <td className="px-3 py-2.5 text-muted">{ago(c.last_activity_at)}</td>
-                </tr>
+                    <span className="block text-small text-muted">
+                      {c.phone} · {c.lead_count} {c.lead_count === 1 ? "lead" : "leads"} · {ago(c.last_activity_at)}
+                    </span>
+                  </Link>
+                </li>
               ))}
-            </tbody>
-          </table>
-        </Card>
+            </ul>
+          </Card>
+          <Card className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[620px] text-left text-[13.5px]">
+              <thead className="border-b border-rule text-small text-muted">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">Cliente</th>
+                  <th className="px-3 py-2.5 font-medium">Teléfono</th>
+                  <th className="px-3 py-2.5 font-medium">Leads</th>
+                  <th className="px-3 py-2.5 font-medium">Última actividad</th>
+                </tr>
+              </thead>
+              <tbody>
+                {clients.data.map((c) => (
+                  <tr key={c.id} className="border-b border-rule last:border-0 hover:bg-raised">
+                    <td className="px-4 py-2.5">
+                      <Link href={`/clientes/${c.id}`} className="font-medium hover:underline">
+                        {c.name}
+                      </Link>
+                      {c.email && <div className="text-small text-muted">{c.email}</div>}
+                    </td>
+                    <td className="px-3 py-2.5">{c.phone}</td>
+                    <td className="px-3 py-2.5">
+                      <span className="flex items-center gap-2">
+                        {c.lead_count}
+                        {c.open_lead_count > 0 && <Pill tone="brand">{c.open_lead_count} abiertos</Pill>}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-muted">{ago(c.last_activity_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </>
       )}
     </div>
   );

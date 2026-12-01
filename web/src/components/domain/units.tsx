@@ -21,52 +21,84 @@ export function UnitTable({ units, showCity = true }: { units: Unit[]; showCity?
       </Card>
     );
   return (
-    <Card className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-left text-[13.5px]">
-        <thead className="border-b border-rule text-small text-muted">
-          <tr>
-            <th className="px-4 py-2.5 font-medium">Unidad</th>
-            <th className="px-3 py-2.5 font-medium">Tipo</th>
-            {showCity && <th className="px-3 py-2.5 font-medium">Ciudad</th>}
-            <th className="px-3 py-2.5 text-right font-medium">Sup.</th>
-            <th className="px-3 py-2.5 text-right font-medium">Precio</th>
-            <th className="px-3 py-2.5 font-medium">Estado</th>
-          </tr>
-        </thead>
-        <tbody>
+    <>
+      {/* Phones: photo, title, price and status in one tappable row. */}
+      <Card className="md:hidden">
+        <ul>
           {units.map((u, i) => (
-            <tr key={u.id} style={{ ["--i" as string]: i }} className="anim-rise group border-b border-rule transition-colors duration-150 last:border-0 hover:bg-raised">
-              <td className="max-w-[380px] px-4 py-2">
-                <div className="flex items-center gap-3">
-                  {u.cover_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={u.cover_url} alt="" loading="lazy" className="size-10 flex-none rounded-[6px] object-cover transition-transform duration-300 ease-[var(--ease-out)] group-hover:scale-110" />
-                  ) : (
-                    <span aria-hidden className="size-10 flex-none rounded-[6px] bg-raised" />
-                  )}
-                  <div className="min-w-0">
-                    <Link href={`/catalogo/unidad/${u.id}`} className="block truncate font-medium hover:underline">
-                      {u.title}
-                    </Link>
-                    <div className="font-mono text-[12px] text-muted">{u.code}</div>
-                  </div>
-                </div>
-              </td>
-              <td className="px-3 py-2.5">
-                {UNIT_KIND_LABEL[u.kind]}
-                {u.operation === "alquiler" && <span className="text-muted"> · alquiler</span>}
-              </td>
-              {showCity && <td className="px-3 py-2.5">{u.city}</td>}
-              <td className="px-3 py-2.5 text-right tabular-nums">{u.area_m2 ? `${u.area_m2} m²` : "—"}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{money(u.price, u.currency)}</td>
-              <td className="px-3 py-2.5">
-                <UnitStatusPill status={u.status} />
-              </td>
-            </tr>
+            <li key={u.id} style={{ ["--i" as string]: i }} className="anim-rise border-b border-rule last:border-0">
+              <Link href={`/catalogo/unidad/${u.id}`} className="flex items-center gap-3 px-3 py-2.5 active:bg-raised">
+                {u.cover_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={u.cover_url} alt="" loading="lazy" className="size-12 flex-none rounded-[6px] object-cover" />
+                ) : (
+                  <span aria-hidden className="size-12 flex-none rounded-[6px] bg-raised" />
+                )}
+                <span className="min-w-0 flex-1 space-y-0.5">
+                  <span className="block truncate font-medium">{u.title}</span>
+                  <span className="block truncate text-small text-muted">
+                    {UNIT_KIND_LABEL[u.kind]}
+                    {u.operation === "alquiler" && " · alquiler"}
+                    {showCity && ` · ${u.city}`}
+                    {u.area_m2 ? ` · ${u.area_m2} m²` : ""}
+                  </span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="tabular text-[13.5px] font-medium">{money(u.price, u.currency)}</span>
+                    <UnitStatusPill status={u.status} />
+                  </span>
+                </span>
+              </Link>
+            </li>
           ))}
-        </tbody>
-      </table>
-    </Card>
+        </ul>
+      </Card>
+      <Card className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[720px] text-left text-[13.5px]">
+          <thead className="border-b border-rule text-small text-muted">
+            <tr>
+              <th className="px-4 py-2.5 font-medium">Unidad</th>
+              <th className="px-3 py-2.5 font-medium">Tipo</th>
+              {showCity && <th className="px-3 py-2.5 font-medium">Ciudad</th>}
+              <th className="px-3 py-2.5 text-right font-medium">Sup.</th>
+              <th className="px-3 py-2.5 text-right font-medium">Precio</th>
+              <th className="px-3 py-2.5 font-medium">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {units.map((u, i) => (
+              <tr key={u.id} style={{ ["--i" as string]: i }} className="anim-rise group border-b border-rule transition-colors duration-150 last:border-0 hover:bg-raised">
+                <td className="max-w-[380px] px-4 py-2">
+                  <div className="flex items-center gap-3">
+                    {u.cover_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={u.cover_url} alt="" loading="lazy" className="size-10 flex-none rounded-[6px] object-cover transition-transform duration-300 ease-[var(--ease-out)] group-hover:scale-110" />
+                    ) : (
+                      <span aria-hidden className="size-10 flex-none rounded-[6px] bg-raised" />
+                    )}
+                    <div className="min-w-0">
+                      <Link href={`/catalogo/unidad/${u.id}`} className="block truncate font-medium hover:underline">
+                        {u.title}
+                      </Link>
+                      <div className="font-mono text-[12px] text-muted">{u.code}</div>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-3 py-2.5">
+                  {UNIT_KIND_LABEL[u.kind]}
+                  {u.operation === "alquiler" && <span className="text-muted"> · alquiler</span>}
+                </td>
+                {showCity && <td className="px-3 py-2.5">{u.city}</td>}
+                <td className="px-3 py-2.5 text-right tabular-nums">{u.area_m2 ? `${u.area_m2} m²` : "—"}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{money(u.price, u.currency)}</td>
+                <td className="px-3 py-2.5">
+                  <UnitStatusPill status={u.status} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </>
   );
 }
 

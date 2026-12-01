@@ -104,7 +104,7 @@ function NewLead() {
 
       <Card className="anim-rise">
         <CardHeader title="Cliente" subtitle="Empezá por el teléfono: si ya es cliente, lo encontramos." />
-        <div className="grid gap-4 p-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
           <Field label="Teléfono" error={phoneError} hint="Con característica, como lo guardarías en WhatsApp.">
             <Input type="tel" inputMode="tel" autoComplete="tel" autoFocus value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+595 981 000 000" aria-invalid={!!phoneError} />
           </Field>
@@ -140,7 +140,7 @@ function NewLead() {
       <Card className="anim-rise" style={{ ["--i" as string]: 1 }}>
         <CardHeader title="Consulta" />
         <div className="space-y-4 p-4">
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
             <div className="space-y-1">
               <p className="text-small font-medium text-muted">¿Por dónde llegó?</p>
               <Chips label="Canal" value={channel} options={CHANNELS} onChange={setChannel} />
@@ -159,7 +159,7 @@ function NewLead() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Desarrollo" hint="Opcional: si todavía no sabe qué busca, dejalo vacío.">
               <Select
                 value={devId}

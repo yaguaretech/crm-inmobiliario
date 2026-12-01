@@ -119,14 +119,14 @@ export function LeadFiltersBar({
 }) {
   const set = (patch: Partial<LeadFilters>) => onChange({ ...value, ...patch });
   return (
-    <div className="flex flex-wrap gap-2">
-      <div className="relative min-w-[200px] flex-1">
+    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      <div className="relative col-span-2 min-w-[200px] flex-1">
         <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
         <Input aria-label="Buscar por nombre o teléfono" placeholder="Buscar por nombre o teléfono" className="pl-8" value={value.q ?? ""} onChange={(e) => set({ q: e.target.value || undefined })} />
       </div>
       {showStage && (
-        <Select aria-label="Etapa" className="w-auto" value={value.stage_id ?? ""} onChange={(e) => set({ stage_id: e.target.value || undefined })}>
-          <option value="">Todas las etapas</option>
+        <Select aria-label="Etapa" className="w-full sm:w-auto" value={value.stage_id ?? ""} onChange={(e) => set({ stage_id: e.target.value || undefined })}>
+          <option value="">Etapa: todas</option>
           {stages.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -134,8 +134,8 @@ export function LeadFiltersBar({
           ))}
         </Select>
       )}
-      <Select aria-label="Asesor" className="w-auto" value={value.agent_id ?? ""} onChange={(e) => set({ agent_id: e.target.value || undefined })}>
-        <option value="">Todos los asesores</option>
+      <Select aria-label="Asesor" className="w-full sm:w-auto" value={value.agent_id ?? ""} onChange={(e) => set({ agent_id: e.target.value || undefined })}>
+        <option value="">Asesor: todos</option>
         <option value="none">Sin asignar</option>
         {agents.map((a) => (
           <option key={a.id} value={a.id}>
@@ -143,16 +143,16 @@ export function LeadFiltersBar({
           </option>
         ))}
       </Select>
-      <Select aria-label="Canal" className="w-auto" value={value.channel ?? ""} onChange={(e) => set({ channel: (e.target.value || undefined) as Channel | undefined })}>
-        <option value="">Todos los canales</option>
+      <Select aria-label="Canal" className="w-full sm:w-auto" value={value.channel ?? ""} onChange={(e) => set({ channel: (e.target.value || undefined) as Channel | undefined })}>
+        <option value="">Canal: todos</option>
         {Object.entries(CHANNEL_LABEL).map(([k, v]) => (
           <option key={k} value={k}>
             {v}
           </option>
         ))}
       </Select>
-      <Select aria-label="Inmueble" className="w-auto max-w-[220px]" value={value.development_id ?? ""} onChange={(e) => set({ development_id: e.target.value || undefined, unit_id: undefined })}>
-        <option value="">Todos los inmuebles</option>
+      <Select aria-label="Inmueble" className="w-full sm:w-auto sm:max-w-[220px]" value={value.development_id ?? ""} onChange={(e) => set({ development_id: e.target.value || undefined, unit_id: undefined })}>
+        <option value="">Inmueble: todos</option>
         {developments.map((d) => (
           <option key={d.id} value={d.id}>
             {d.name}
@@ -193,7 +193,7 @@ export function StageTrack({ stages, currentId, onPick, disabled }: { stages: St
 
   return (
     <div className="-mx-1 overflow-x-auto px-1 pb-1">
-      <ol className="relative grid min-w-[440px]" style={{ gridTemplateColumns: `repeat(${path.length}, minmax(0, 1fr))` }}>
+      <ol className="relative grid min-w-[300px]" style={{ gridTemplateColumns: `repeat(${path.length}, minmax(0, 1fr))` }}>
         {/* Track and fill run between the first and last dot centers. */}
         <span aria-hidden className="absolute top-[11px] h-[3px] rounded-full bg-active" style={{ left: `${50 / path.length}%`, right: `${50 / path.length}%` }}>
           <span
@@ -227,7 +227,7 @@ export function StageTrack({ stages, currentId, onPick, disabled }: { stages: St
                   <span className="text-[11px] font-semibold">{i + 1}</span>
                 )}
               </button>
-              <span className={cn("max-w-[11ch] text-[12px] leading-tight transition-colors duration-300", current ? "font-semibold text-text" : done ? "text-muted" : "text-faint")}>{s.name}</span>
+              <span className={cn("max-w-[11ch] text-[11px] leading-tight sm:text-[12px] transition-colors duration-300", current ? "font-semibold text-text" : done ? "text-muted" : "text-faint")}>{s.name}</span>
             </li>
           );
         })}
