@@ -90,6 +90,19 @@ body {
   font-size: var(--text-body);
 }
 
+/* Phones and tablets: iOS zooms into any field under 16px when it gets focus, which
+   leaves the page zoomed in; bigger controls are also easier to hit with a finger. */
+@media (pointer: coarse) {
+  :root {
+    --control-height: 40px;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* Dark navigation (organizations.settings.branding.nav_style = "dark"). */
 [data-nav="dark"] {
   --nav-bg: #0b0b0b;

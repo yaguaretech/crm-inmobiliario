@@ -46,7 +46,7 @@ export default function ClientPage() {
         }
       />
 
-      <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
         <Card>
           <CardHeader title="Datos" />
           <div className="p-4">

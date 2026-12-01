@@ -136,8 +136,13 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
   return (
     <div className="space-y-3">
       {error && <ErrorBox>{error}</ErrorBox>}
-      <p className="text-small text-faint">Arrastrá una tarjeta para cambiarla de etapa.{!isAdmin && " Podés mover solo los leads que tenés asignados."}</p>
-      <div className="-mx-4 overflow-x-auto px-4 pb-2 md:-mx-7 md:px-7">
+      <p className="text-small text-faint">
+        <span className="pointer-coarse:hidden">Arrastrá una tarjeta para cambiarla de etapa.</span>
+        <span className="hidden pointer-coarse:inline">Deslizá de costado para ver cada etapa. Para cambiar una tarjeta de etapa, tocá «Mover».</span>
+        {!isAdmin && " Podés mover solo los leads que tenés asignados."}
+      </p>
+      {/* On phones each column snaps into place while swiping sideways. */}
+      <div className="-mx-4 snap-x snap-mandatory scroll-px-4 overflow-x-auto overscroll-x-contain px-4 pb-2 md:-mx-7 md:snap-none md:px-7">
         <div className="flex min-w-max gap-3">
           {stages.map((s, col) => {
             const items = leads.filter((l) => stageOf(l) === s.id);
@@ -158,7 +163,7 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
                   drop(s.id, e.dataTransfer.getData("text/plain"));
                 }}
                 className={cn(
-                  "flex w-[248px] flex-col rounded-card border transition-[background-color,border-color,transform] duration-200 ease-[var(--ease-out)]",
+                  "flex w-[min(272px,78vw)] snap-start flex-col rounded-card border md:w-[248px] transition-[background-color,border-color,transform] duration-200 ease-[var(--ease-out)]",
                   isOver ? "-translate-y-0.5 border-brand bg-brand-soft" : "border-border bg-raised",
                 )}
               >
@@ -170,21 +175,23 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
                 </header>
                 <div className="flex min-h-24 flex-col gap-2 px-2 pb-2">
                   {items.map((l, i) => (
-                    <LeadCard
-                      key={l.id}
-                      lead={l}
-                      stage={s}
-                      index={col * 2 + i}
-                      enter={enter}
-                      landed={landed === l.id}
-                      dragging={dragging === l.id}
-                      draggable={canMove(l)}
-                      onDragStart={() => setDragging(l.id)}
-                      onDragEnd={() => {
-                        setDragging(null);
-                        setOver(null);
-                      }}
-                    />
+                    <div key={l.id} className="relative">
+                      <LeadCard
+                        lead={l}
+                        stage={s}
+                        index={col * 2 + i}
+                        enter={enter}
+                        landed={landed === l.id}
+                        dragging={dragging === l.id}
+                        draggable={canMove(l)}
+                        onDragStart={() => setDragging(l.id)}
+                        onDragEnd={() => {
+                          setDragging(null);
+                          setOver(null);
+                        }}
+                      />
+                      {canMove(l) && <MoveTo stages={stages} current={stageOf(l)} onMove={(id) => drop(id, l.id)} />}
+                    </div>
                   ))}
                   {isOver && dragging && stageOf(leads.find((l) => l.id === dragging)!) !== s.id ? (
                     <div aria-hidden className="anim-fade h-14 rounded-control border-2 border-dashed border-brand-text/40" />
@@ -201,6 +208,26 @@ function Board({ leads, stages, userId, isAdmin }: { leads: Lead[]; stages: Stag
   );
 }
 
+/**
+ * Touch screens cannot drag cards between columns, so each card the user may move gets a
+ * "Mover" chip that opens the phone's own picker with the stages.
+ */
+function MoveTo({ stages, current, onMove }: { stages: Stage[]; current: string; onMove: (stageId: string) => void }) {
+  return (
+    <label className="press absolute bottom-2 right-2 hidden h-7 items-center gap-1 rounded-full border border-control bg-surface pl-2.5 pr-2 text-small font-medium text-text pointer-coarse:flex">
+      Mover
+      <Icon name="chevron" size={12} />
+      <select aria-label="Mover a otra etapa" value={current} onChange={(e) => onMove(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
+        {stages.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function LeadTable({ leads, stageById }: { leads: Lead[]; stageById: Map<string, Stage> }) {
   if (leads.length === 0)
     return (
@@ -209,50 +236,78 @@ function LeadTable({ leads, stageById }: { leads: Lead[]; stageById: Map<string,
       </Card>
     );
   return (
-    <Card className="overflow-x-auto">
-      <table className="w-full min-w-[760px] text-left text-[13.5px]">
-        <thead className="border-b border-rule text-small text-muted">
-          <tr>
-            <th className="px-4 py-2.5 font-medium">Cliente</th>
-            <th className="px-3 py-2.5 font-medium">Inmueble</th>
-            <th className="px-3 py-2.5 font-medium">Etapa</th>
-            <th className="px-3 py-2.5 font-medium">Asesor</th>
-            <th className="px-3 py-2.5 font-medium">Canal</th>
-            <th className="px-3 py-2.5 font-medium">Último contacto</th>
-          </tr>
-        </thead>
-        <tbody>
+    <>
+      {/* Phones: one row per lead with what matters to decide who to call. */}
+      <Card className="md:hidden">
+        <ul>
           {leads.map((l, i) => {
             const st = stageById.get(l.stage_id);
             return (
-              <tr key={l.id} style={{ ["--i" as string]: i }} className="anim-rise border-b border-rule transition-colors duration-150 last:border-0 hover:bg-raised">
-                <td className="px-4 py-2.5">
-                  <Link href={`/leads/${l.id}`} className="font-medium hover:underline">
-                    {l.client.name}
-                  </Link>
-                  <div className="text-small text-muted">{l.client.phone}</div>
-                </td>
-                <td className="max-w-[240px] truncate px-3 py-2.5">{l.property?.label ?? <span className="text-faint">Sin inmueble</span>}</td>
-                <td className="px-3 py-2.5">
-                  <StagePill stage={st} />
-                </td>
-                <td className="px-3 py-2.5">
-                  {l.assigned_agent ? (
-                    <span className="flex items-center gap-2">
-                      <Avatar name={l.assigned_agent.name} size={22} /> {l.assigned_agent.name}
-                    </span>
-                  ) : (
-                    <Pill tone="warn">Sin asignar</Pill>
-                  )}
-                </td>
-                <td className="px-3 py-2.5">{CHANNEL_LABEL[l.channel]}</td>
-                <td className={cn("px-3 py-2.5", isStale(l, st) && "font-medium text-[var(--warning)]")}>{ago(l.last_interaction_at ?? l.created_at)}</td>
-              </tr>
+              <li key={l.id} style={{ ["--i" as string]: i }} className="anim-rise border-b border-rule last:border-0">
+                <Link href={`/leads/${l.id}`} className="block space-y-1 px-4 py-3 active:bg-raised">
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="min-w-0 truncate font-medium">{l.client.name}</span>
+                    <StagePill stage={st} />
+                  </span>
+                  <span className="block truncate text-small text-muted">{l.property?.label ?? "Sin inmueble"}</span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-small text-muted">
+                    {l.assigned_agent ? l.assigned_agent.name : <Pill tone="warn">Sin asignar</Pill>}
+                    <span aria-hidden>·</span>
+                    {CHANNEL_LABEL[l.channel]}
+                    <span aria-hidden>·</span>
+                    <span className={cn(isStale(l, st) && "font-medium text-[var(--warning)]")}>{ago(l.last_interaction_at ?? l.created_at)}</span>
+                  </span>
+                </Link>
+              </li>
             );
           })}
-        </tbody>
-      </table>
-    </Card>
+        </ul>
+      </Card>
+      <Card className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[760px] text-left text-[13.5px]">
+          <thead className="border-b border-rule text-small text-muted">
+            <tr>
+              <th className="px-4 py-2.5 font-medium">Cliente</th>
+              <th className="px-3 py-2.5 font-medium">Inmueble</th>
+              <th className="px-3 py-2.5 font-medium">Etapa</th>
+              <th className="px-3 py-2.5 font-medium">Asesor</th>
+              <th className="px-3 py-2.5 font-medium">Canal</th>
+              <th className="px-3 py-2.5 font-medium">Último contacto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {leads.map((l, i) => {
+              const st = stageById.get(l.stage_id);
+              return (
+                <tr key={l.id} style={{ ["--i" as string]: i }} className="anim-rise border-b border-rule transition-colors duration-150 last:border-0 hover:bg-raised">
+                  <td className="px-4 py-2.5">
+                    <Link href={`/leads/${l.id}`} className="font-medium hover:underline">
+                      {l.client.name}
+                    </Link>
+                    <div className="text-small text-muted">{l.client.phone}</div>
+                  </td>
+                  <td className="max-w-[240px] truncate px-3 py-2.5">{l.property?.label ?? <span className="text-faint">Sin inmueble</span>}</td>
+                  <td className="px-3 py-2.5">
+                    <StagePill stage={st} />
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {l.assigned_agent ? (
+                      <span className="flex items-center gap-2">
+                        <Avatar name={l.assigned_agent.name} size={22} /> {l.assigned_agent.name}
+                      </span>
+                    ) : (
+                      <Pill tone="warn">Sin asignar</Pill>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">{CHANNEL_LABEL[l.channel]}</td>
+                  <td className={cn("px-3 py-2.5", isStale(l, st) && "font-medium text-[var(--warning)]")}>{ago(l.last_interaction_at ?? l.created_at)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Card>
+    </>
   );
 }
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { StagePill } from "@/components/domain/leads";
 import { UnitStatusPill } from "@/components/domain/units";
@@ -36,7 +36,14 @@ function Aguavista() {
   const router = useRouter();
   const pathname = usePathname();
   const selected = useSearchParams().get("lote");
-  const select = (id: string | null) => router.replace(id ? `${pathname}?lote=${id}` : pathname, { scroll: false });
+  // A lot tapped on the plan (not one arriving in the link) brings its record into view on
+  // narrow screens, where it sits below the plan.
+  const tapped = useRef(false);
+  const select = (id: string | null) => {
+    tapped.current = !!id;
+    router.replace(id ? `${pathname}?lote=${id}` : pathname, { scroll: false });
+  };
+  const planRef = useRef<HTMLElement>(null);
   const [f, setF] = useState<Filters>(EMPTY);
 
   const all = useMemo(() => lots.data ?? [], [lots.data]);
@@ -71,30 +78,30 @@ function Aguavista() {
         }
       />
 
-      <div className="flex flex-wrap gap-2">
-        <Select aria-label="Estado" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
-          <option value="">Todos los estados</option>
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <Select aria-label="Estado" className="w-full sm:w-auto" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+          <option value="">Estado: todos</option>
           {Object.entries(UNIT_STATUS_LABEL).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
             </option>
           ))}
         </Select>
-        <Select aria-label="Sector" value={f.sector} onChange={(e) => setF({ ...f, sector: e.target.value })}>
-          <option value="">Todos los sectores</option>
+        <Select aria-label="Sector" className="w-full sm:w-auto" value={f.sector} onChange={(e) => setF({ ...f, sector: e.target.value })}>
+          <option value="">Sector: todos</option>
           {sectors.map((s) => (
             <option key={s.key} value={s.key}>
               {s.label}
             </option>
           ))}
         </Select>
-        <Select aria-label="Tipo" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+        <Select aria-label="Tipo" className="w-full sm:w-auto" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
           <option value="">Lotes y casas</option>
           <option value="lote">Solo lotes</option>
           <option value="casa">Solo casas</option>
         </Select>
-        <Input aria-label="Precio máximo" className="w-40" type="number" inputMode="numeric" placeholder="Precio máx. (USD)" value={f.maxPrice} onChange={(e) => setF({ ...f, maxPrice: e.target.value })} />
-        <Input aria-label="Superficie mínima" className="w-40" type="number" inputMode="numeric" placeholder="Superficie mín. (m²)" value={f.minArea} onChange={(e) => setF({ ...f, minArea: e.target.value })} />
+        <Input aria-label="Precio máximo" className="w-full sm:w-40" type="number" inputMode="numeric" placeholder="Precio máx. USD" value={f.maxPrice} onChange={(e) => setF({ ...f, maxPrice: e.target.value })} />
+        <Input aria-label="Superficie mínima" className="w-full sm:w-40" type="number" inputMode="numeric" placeholder="Superficie mín. m²" value={f.minArea} onChange={(e) => setF({ ...f, minArea: e.target.value })} />
         {JSON.stringify(f) !== JSON.stringify(EMPTY) && (
           <Button variant="ghost" onClick={() => setF(EMPTY)}>
             Limpiar
@@ -102,24 +109,39 @@ function Aguavista() {
         )}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Card className="h-[68vh] min-h-[420px] overflow-hidden">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Card ref={planRef} className="h-[60dvh] min-h-[340px] scroll-mt-16 overflow-hidden md:h-[68vh] md:min-h-[420px]">
           <MasterPlan imageUrl={plan.data.image_url} width={plan.data.image_width} height={plan.data.image_height} lots={all} dimmed={dimmed} selected={selected} onSelect={select} className="h-full" />
         </Card>
         <div className="space-y-3">
           {lot ? (
-            <LotPanel key={lot.unit_id} lot={lot} plan={plan.data} onClose={() => select(null)} />
+            <LotPanel
+              key={lot.unit_id}
+              lot={lot}
+              plan={plan.data}
+              reveal={tapped.current}
+              onClose={() => select(null)}
+              onBackToPlan={() => planRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            />
           ) : (
             <div className="anim-fade rounded-card border-2 border-dashed border-control p-6 text-center text-muted">Tocá un lote del plano para ver su ficha, sus leads, cambiar el estado y simular la financiación.</div>
           )}
-          <p className="text-small text-faint">Borde punteado: ubicación aproximada en el plano. Ruedita o botones para hacer zoom; arrastrá para moverte.</p>
+          <p className="text-small text-faint">
+            Borde punteado: ubicación aproximada en el plano. <span className="pointer-coarse:hidden">Ruedita o botones para hacer zoom; arrastrá para moverte.</span>
+            <span className="hidden pointer-coarse:inline">Pellizcá o usá los botones para hacer zoom; deslizá un dedo para moverte.</span>
+          </p>
         </div>
       </div>
     </div>
   );
 }
 
-function LotPanel({ lot, plan, onClose }: { lot: AguavistaLot; plan: AguavistaPlan; onClose: () => void }) {
+function LotPanel({ lot, plan, reveal, onClose, onBackToPlan }: { lot: AguavistaLot; plan: AguavistaPlan; reveal: boolean; onClose: () => void; onBackToPlan: () => void }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Below the plan (single column): show the record that was just tapped.
+    if (reveal && !window.matchMedia("(min-width: 1280px)").matches) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [reveal]);
   const update = useUpdateAguavistaLot();
   const leads = useLeads({ unit_id: lot.unit_id });
   const stages = useStages();
@@ -129,7 +151,7 @@ function LotPanel({ lot, plan, onClose }: { lot: AguavistaLot; plan: AguavistaPl
   const sector = plan.sectors.find((s) => s.key === lot.sector)?.label ?? lot.sector;
 
   return (
-    <Card className="anim-slide overflow-hidden">
+    <Card ref={ref} className="anim-slide scroll-mt-16 overflow-hidden">
       {lot.cover_url && (
         <div className="overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -146,7 +168,7 @@ function LotPanel({ lot, plan, onClose }: { lot: AguavistaLot; plan: AguavistaPl
             <span key={lot.status} className="anim-pop">
               <UnitStatusPill status={lot.status} />
             </span>
-            <button type="button" aria-label="Cerrar ficha" onClick={onClose} className="rounded-control px-1.5 text-muted hover:bg-active">
+            <button type="button" aria-label="Cerrar ficha" onClick={onClose} className="grid size-9 place-items-center rounded-control text-lg text-muted hover:bg-active xl:size-auto xl:px-1.5 xl:text-base">
               ×
             </button>
           </div>
@@ -213,6 +235,9 @@ function LotPanel({ lot, plan, onClose }: { lot: AguavistaLot; plan: AguavistaPl
         {lot.price !== null && <Financing price={lot.price} plan={plan} currency={lot.currency} />}
 
         <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" className="xl:hidden" onClick={onBackToPlan}>
+            Volver al plano
+          </Button>
           <Button onClick={() => downloadLotImage({ imageUrl: plan.image_url, width: plan.image_width, height: plan.image_height, lot, title: `Aguavista · ${name}` })}>Descargar plano para WhatsApp</Button>
           <Link href={`/catalogo/unidad/${lot.unit_id}`} className="inline-flex h-[var(--control-height)] items-center text-[13.5px] text-brand-accent hover:underline">
             Ver unidad

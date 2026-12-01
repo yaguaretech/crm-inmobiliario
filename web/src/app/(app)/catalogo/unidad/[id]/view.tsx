@@ -48,7 +48,7 @@ export default function UnitPage() {
           </>
         }
       />
-      <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="self-start overflow-hidden">
           {u.cover_url && (
             // eslint-disable-next-line @next/next/no-img-element

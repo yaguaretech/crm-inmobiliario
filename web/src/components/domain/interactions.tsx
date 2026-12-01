@@ -114,7 +114,7 @@ export function InteractionComposer({ leadId, types, disabled, onCreated }: { le
 
       {type.fields === "financing" && (
         <div key="financing" className="anim-fade space-y-2">
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_90px]">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_90px]">
             <Field label="Plan">
               <Input value={plan} onChange={(e) => setPlan(e.target.value)} placeholder="Opcional" disabled={disabled} />
             </Field>
@@ -149,9 +149,9 @@ export function InteractionComposer({ leadId, types, disabled, onCreated }: { le
       {error && <ErrorBox>{error}</ErrorBox>}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="flex items-center gap-2 text-small text-muted">
+        <label className="flex w-full items-center gap-2 text-small text-muted sm:w-auto">
           Cuándo
-          <Input type="datetime-local" value={when} max={localNow()} onChange={(e) => setWhen(e.target.value)} disabled={disabled} className="h-8 w-auto text-[13px]" aria-label="Cuándo pasó (vacío es ahora)" />
+          <Input type="datetime-local" value={when} max={localNow()} onChange={(e) => setWhen(e.target.value)} disabled={disabled} className="h-8 min-w-0 flex-1 text-[13px] sm:w-auto sm:flex-none" aria-label="Cuándo pasó (vacío es ahora)" />
           {!when && <span className="text-faint">ahora</span>}
         </label>
         <Button type="submit" variant="primary" className="press" disabled={disabled || create.isPending}>

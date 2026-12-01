@@ -67,8 +67,8 @@ function NavGroups({ nav, pathname, onNavigate }: { nav: ReturnType<typeof navFo
 
       {nav.modules.length > 0 && (
         <div>
-          <p className="mb-1 px-2.5 text-[11.5px] font-medium uppercase tracking-wide text-[var(--nav-text)] opacity-80">Módulos</p>
-          <nav aria-label="Módulos" className="flex flex-col gap-0.5">
+          <p className="mb-1 px-2.5 text-[11.5px] font-medium uppercase tracking-wide text-[var(--nav-text)] opacity-80">Herramientas</p>
+          <nav aria-label="Herramientas" className="flex flex-col gap-0.5">
             {nav.modules.map((item) => (
               <NavLink key={item.href} item={item} active={item.match.test(pathname)} onNavigate={onNavigate} />
             ))}
@@ -157,7 +157,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
       <aside className="fixed inset-y-0 left-0 hidden w-[var(--sidebar-width)] border-r border-[var(--nav-border)] bg-[var(--nav-bg)] md:block">{sidebar}</aside>
 
       <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-[var(--nav-border)] bg-[var(--nav-bg)] px-3 text-[var(--nav-strong)] md:hidden">
-        <button type="button" aria-label="Abrir menú" onClick={() => setOpen(true)} className="rounded-control p-1.5 hover:bg-[var(--nav-hover)]">
+        <button type="button" aria-label="Abrir menú" onClick={() => setOpen(true)} className="-ml-1 grid size-10 place-items-center rounded-control hover:bg-[var(--nav-hover)]">
           <Icon name="menu" size={20} />
         </button>
         {logo ? (

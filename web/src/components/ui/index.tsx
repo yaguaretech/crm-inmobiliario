@@ -36,7 +36,8 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
 
 export function Select({ className, children, ...props }: ComponentProps<"select">) {
   return (
-    <select className={cn(control.replace("w-full ", ""), "pr-7", className)} {...props}>
+    // Full width unless the caller sets a width, so long options never push the layout wider.
+    <select className={cn(control.replace("w-full ", ""), /(^|\s)w-/.test(className ?? "") ? "" : "w-full", "max-w-full pr-7", className)} {...props}>
       {children}
     </select>
   );

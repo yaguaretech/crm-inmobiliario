@@ -65,7 +65,7 @@ export default function LeadPage() {
 
       {error && <ErrorBox>{error}</ErrorBox>}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
           <Card className="anim-rise">
             <CardHeader title="Recorrido" subtitle={canEdit ? "Tocá una etapa para mover el lead." : undefined} />
@@ -97,7 +97,7 @@ export default function LeadPage() {
           </Card>
           <Card className="anim-rise" style={{ ["--i" as string]: 2 }}>
             <CardHeader title="Seguimiento" subtitle={canEdit ? undefined : "Solo lectura: este lead está asignado a otro asesor."} />
-            <div className="grid gap-4 p-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
               <Field label="Etapa">
                 <Select value={l.stage_id} disabled={!canEdit || update.isPending} onChange={(e) => save({ stage_id: e.target.value })}>
                   {stages.data.map((s) => (

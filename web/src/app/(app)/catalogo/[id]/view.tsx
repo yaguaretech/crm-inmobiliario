@@ -47,13 +47,13 @@ export default function DevelopmentPage() {
         }
       />
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-3">
           {stock.data && <AvailabilityStack units={stock.data} active={status} onPick={setStatus} />}
           <div className="flex items-center justify-between gap-3 pt-2">
             <h2 className="text-section font-semibold">Unidades</h2>
             <Select aria-label="Estado" className="w-auto" value={status} onChange={(e) => setStatus(e.target.value as UnitStatus | "")}>
-              <option value="">Todos los estados</option>
+              <option value="">Estado: todos</option>
               {Object.entries(UNIT_STATUS_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
