@@ -13,8 +13,8 @@ export const CORE_NAV: NavItem[] = [
 /** Optional modules: shown only when the organization has them on (organization_modules). */
 export const MODULE_NAV: NavItem[] = [{ label: "Aguavista", icon: "map", href: "/aguavista", match: /^\/aguavista/, module: "aguavista" }];
 
-/** Coming in later sprints, shown disabled. */
-export const LATER_NAV: Array<{ label: string; icon: IconName; when: string }> = [{ label: "Panel", icon: "chart", when: "Sprint 02" }];
+/** Coming soon, shown disabled. */
+export const LATER_NAV: Array<{ label: string; icon: IconName; when: string }> = [{ label: "Panel", icon: "chart", when: "Próximamente" }];
 
 export function navFor(modules: ModuleKey[]): { core: NavItem[]; modules: NavItem[] } {
   const on = new Set(modules);

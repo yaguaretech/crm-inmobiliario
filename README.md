@@ -49,7 +49,7 @@ prueba: `solari` (con el módulo Aguavista) y `rioclaro` (inmobiliaria ficticia,
 ## Demo pública (GitHub Pages)
 
 Cada push a `main` publica el front con la API simulada en
-https://yaguaretech.github.io/crm-inmobiliario/?org=solari (también `?org=rioclaro`).
+https://yaguaretecharg.github.io/crm-inmobiliario/?org=solari (también `?org=rioclaro`).
 No hay backend: los datos viven en el navegador (localStorage) y se pueden reiniciar
 borrando los datos del sitio. Build local equivalente:
 

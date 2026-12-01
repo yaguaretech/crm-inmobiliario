@@ -85,7 +85,7 @@ export default function ClientPage() {
               ))}
             </ul>
           )}
-          <div className="border-t border-rule px-4 py-3 text-small text-faint">El historial consolidado de interacciones llega en el Sprint 02.</div>
+          <div className="border-t border-rule px-4 py-3 text-small text-faint">Próximamente vas a ver acá el historial completo de este cliente.</div>
         </Card>
       </div>
     </div>
