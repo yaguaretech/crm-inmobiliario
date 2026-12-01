@@ -26,6 +26,5 @@ venderlo a otras inmobiliarias. Si se construye a medida de Solari, ese trabajo 
   admin, módulos apagados), sin deploy.
 
 ## Consecuencias
-- +32 h sobre lo cotizado a Solari, como inversión de Yaguaretech.
 - Tests automáticos de aislamiento antes de cada deploy.
 - Un recurso de otra organización responde 404 (no 403) para no revelar que existe.

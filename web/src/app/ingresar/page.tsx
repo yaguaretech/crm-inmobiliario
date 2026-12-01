@@ -16,7 +16,7 @@ import {
 import { PlatDrawing } from "@/components/brand/plat-drawing";
 import { cn } from "@/lib/format";
 import { resolveSlug } from "@/lib/tenant/slug";
-import { applyBrand } from "@/lib/tenant/theme";
+import { DEFAULT_TITLE, applyBrand } from "@/lib/tenant/theme";
 
 const ROLE: Record<string, string> = { admin: "Admin", agent: "Asesor" };
 
@@ -58,7 +58,7 @@ export default function SignInPage() {
 
   const demoUsers = demoUsersFor(slug);
 
-  const name = brand?.display_name ?? "CRM inmobiliario";
+  const name = brand?.display_name ?? DEFAULT_TITLE;
   const logo = (onBrand = false) =>
     brand?.logo_url ? (
       // eslint-disable-next-line @next/next/no-img-element

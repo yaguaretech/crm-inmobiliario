@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 
+import { DEFAULT_TITLE } from "@/lib/tenant/theme";
+
 import { Providers } from "./providers";
 
 import "./globals.css";
@@ -26,8 +28,8 @@ const plexMono = localFont({
 
 // Product-neutral title: each organization's name is shown inside the app, from its settings.
 export const metadata: Metadata = {
-  title: "CRM inmobiliario",
-  description: "Gestión de clientes, leads y catálogo para inmobiliarias.",
+  title: DEFAULT_TITLE,
+  description: "Consultas, clientes y catálogo para inmobiliarias.",
   robots: { index: false, follow: false },
 };
 

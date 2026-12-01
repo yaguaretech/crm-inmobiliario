@@ -33,9 +33,16 @@ export function brandVars(b: Pick<Branding, "primary" | "primary_ink" | "accent"
   return { "--brand": b.primary, "--brand-ink": ink, "--brand-accent": accent, "--brand-text": text };
 }
 
-export function applyBrand(b: Pick<Branding, "primary" | "primary_ink" | "accent"> | null) {
+/** Product-neutral name, used until an organization's brand is known. */
+export const DEFAULT_TITLE = "Gestión inmobiliaria";
+
+type BrandInput = Pick<Branding, "primary" | "primary_ink" | "accent"> & Partial<Pick<Branding, "display_name">>;
+
+/** Applies the brand colors and uses the organization's name as the browser tab title. */
+export function applyBrand(b: BrandInput | null) {
   const root = document.documentElement;
   for (const k of ["--brand", "--brand-ink", "--brand-accent", "--brand-text"]) root.style.removeProperty(k);
+  document.title = b?.display_name || DEFAULT_TITLE;
   if (!b) return;
   for (const [k, v] of Object.entries(brandVars(b))) root.style.setProperty(k, v);
 }
