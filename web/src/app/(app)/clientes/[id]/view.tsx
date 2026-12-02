@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
+import { InteractionTimeline } from "@/components/domain/interactions";
 import { StagePill } from "@/components/domain/leads";
 import { Button, ButtonLink, Card, CardHeader, EmptyState, ErrorBox, Facts, Field, Input, PageHeader, Spinner, Textarea } from "@/components/ui";
-import { errorText, isStatus, useClient, useStages, useUpdateClient } from "@/lib/api/queries";
+import { errorText, isStatus, useClient, useClientInteractions, useStages, useUpdateClient } from "@/lib/api/queries";
 import type { ClientDetail } from "@/lib/api/types";
 import { ago, CHANNEL_LABEL } from "@/lib/format";
 import { useRouteId } from "@/lib/routing/use-route-id";
@@ -14,6 +15,7 @@ export default function ClientPage() {
   const id = useRouteId();
   const client = useClient(id);
   const stages = useStages();
+  const history = useClientInteractions(id);
   const [editing, setEditing] = useState(false);
 
   if (client.error)
@@ -85,9 +87,31 @@ export default function ClientPage() {
               ))}
             </ul>
           )}
-          <div className="border-t border-rule px-4 py-3 text-small text-faint">Próximamente vas a ver acá el historial completo de este cliente.</div>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader
+          title="Historial"
+          subtitle="Todo lo que pasó con este cliente, en todos sus leads, lo más reciente primero."
+          action={history.data && <span className="tabular text-small text-muted">{history.data.length}</span>}
+        />
+        {history.error ? (
+          <div className="p-4">
+            <ErrorBox>{errorText(history.error)}</ErrorBox>
+          </div>
+        ) : !history.data || !stages.data ? (
+          <div className="space-y-3 p-4">
+            {[0, 1, 2].map((k) => (
+              <div key={k} className="skeleton h-12" />
+            ))}
+          </div>
+        ) : history.data.length === 0 ? (
+          <EmptyState title="Todavía no hay interacciones">Se registran desde la ficha de cada lead.</EmptyState>
+        ) : (
+          <InteractionTimeline items={history.data} stages={stages.data} showLead />
+        )}
+      </Card>
     </div>
   );
 }
