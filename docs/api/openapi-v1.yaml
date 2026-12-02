@@ -6,7 +6,7 @@ info:
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
     **Multi-tenant.** Cada request lleva el JWT de Supabase (`Authorization: Bearer`).
-    La organización y el rol salen de los claims `org_id` y `role` del token; nunca del
+    La organización y el rol salen de los claims `org_id` y `org_role` del token; nunca del
     path, del body ni del subdominio. Todo lo que devuelve la API es de esa organización:
     un recurso de otra organización responde **404** (no 403, para no revelar que existe).
 
