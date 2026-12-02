@@ -85,6 +85,8 @@ insert into leads (id, org_id, client_id, channel, operation, assigned_agent_id)
   ('40000000-0000-0000-0000-0000000000a3', current_setting('t.org_a')::uuid, '30000000-0000-0000-0000-00000000000a', 'web', 'compra', '00000000-0000-0000-0000-0000000000a3'),
   ('40000000-0000-0000-0000-00000000000b', current_setting('t.org_b')::uuid, '30000000-0000-0000-0000-00000000000b', 'web', 'compra', null);
 
+select set_config('t.type_b', (select id::text from interaction_types where key = 'nota' and org_id = current_setting('t.org_b')::uuid), false);
+
 -- ───────── onboarding and JWT hook ─────────
 
 select t.ok((select count(*) from stages where org_id = current_setting('t.org_a')::uuid) = 7, 'onboarding creates the 7 default stages');
@@ -189,6 +191,9 @@ select t.throws($$ insert into interactions (lead_id, type_id, author_id, detail
 select t.throws($$ insert into interactions (lead_id, type_id, author_id, details)
   select '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), '{"currency": "USD"}' from interaction_types where key = 'oferta' $$,
   '23514', 'an amount is required');
+select t.throws($$ insert into interactions (lead_id, type_id, author_id, body)
+  values ('40000000-0000-0000-0000-0000000000a2', '$$ || current_setting('t.type_b') || $$', auth.uid(), 'x') $$,
+  '23514', 'a type of another organization is invalid');
 insert into interactions (id, lead_id, type_id, author_id, body, occurred_at, created_at)
 select '50000000-0000-0000-0000-0000000000a1', '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), 'llamé', null, '2020-01-01'
 from interaction_types where key = 'llamada';

@@ -207,6 +207,9 @@ declare
   cur text := d ->> 'currency';
 begin
   select fields into t_fields from public.interaction_types where id = new.type_id;
+  if t_fields is null then  -- unknown, or of another organization (hidden by RLS)
+    raise exception 'Tipo de interacción inválido' using errcode = '23514';
+  end if;
   new.body := nullif(btrim(new.body), '');
   new.occurred_at := coalesce(new.occurred_at, now());  -- explicit null = now, as in the contract
   if app.is_user_request() then
