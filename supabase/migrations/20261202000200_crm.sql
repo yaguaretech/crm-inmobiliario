@@ -98,25 +98,45 @@ create index interactions_lead_idx on public.interactions (org_id, lead_id, occu
 
 -- ───────── triggers ─────────
 
-create function app.touch_updated_at() returns trigger
+-- System columns are not writable through the Data API: whatever a signed-in user sends
+-- (PostgREST exposes `public` to every member), the database sets them. Code running as the
+-- table owner (other triggers, migrations, onboarding) and the service role may set them.
+-- `current_user` is the role of the request because these trigger functions are
+-- SECURITY INVOKER: inside a SECURITY DEFINER function it is the owner instead.
+create function app.is_user_request() returns boolean
+language sql stable set search_path = ''
+as $$ select current_user in ('authenticated', 'anon') $$;
+
+create function app.system_columns() returns trigger
 language plpgsql set search_path = ''
 as $$
 begin
-  new.updated_at := now();
+  if tg_op = 'INSERT' then
+    if app.is_user_request() then
+      new.created_at := now();
+      new.updated_at := now();
+    end if;
+  else
+    new.updated_at := now();
+    if app.is_user_request() then
+      new.created_at := old.created_at;
+    end if;
+  end if;
   return new;
 end
 $$;
 
-create trigger clients_touch before update on public.clients
-  for each row execute function app.touch_updated_at();
+create trigger clients_system_columns before insert or update on public.clients
+  for each row execute function app.system_columns();
 
--- Defaults and permissions that RLS cannot express per column.
+-- Defaults, system columns and permissions that RLS cannot express per column.
 -- Raises insufficient_privilege (42501): the API answers 403.
 create function app.leads_before_write() returns trigger
-language plpgsql security definer set search_path = ''
+language plpgsql set search_path = ''
 as $$
 declare
   caller_role text := app.org_role();  -- null for the service role and migrations
+  user_request boolean := app.is_user_request();
 begin
   if tg_op = 'INSERT' then
     if new.stage_id is null then
@@ -126,8 +146,11 @@ begin
     if caller_role = 'agent' then
       new.assigned_agent_id := auth.uid();
     end if;
-    if caller_role is not null then
+    if user_request then
       new.created_by := auth.uid();
+      new.created_at := now();
+      new.updated_at := now();
+      new.last_interaction_at := null;  -- only interactions move it
     end if;
     return new;
   end if;
@@ -137,6 +160,12 @@ begin
   end if;
   if caller_role = 'agent' and new.assigned_agent_id is distinct from old.assigned_agent_id then
     raise exception 'Solo un admin puede reasignar leads' using errcode = '42501';
+  end if;
+  if user_request then
+    new.created_by := old.created_by;
+    new.created_at := old.created_at;
+    new.created_via := old.created_via;
+    new.last_interaction_at := old.last_interaction_at;
   end if;
   new.updated_at := now();
   return new;
@@ -179,6 +208,10 @@ declare
 begin
   select fields into t_fields from public.interaction_types where id = new.type_id;
   new.body := nullif(btrim(new.body), '');
+  new.occurred_at := coalesce(new.occurred_at, now());  -- explicit null = now, as in the contract
+  if app.is_user_request() then
+    new.created_at := now();
+  end if;
 
   if new.occurred_at > now() + interval '1 minute' then
     raise exception 'La fecha no puede ser futura' using errcode = '23514';
@@ -196,7 +229,7 @@ begin
       raise exception 'Elegí la moneda' using errcode = '23514';
     end if;
     if t_fields = 'amount' then
-      if jsonb_typeof(d -> 'amount') <> 'number' or (d ->> 'amount')::numeric < 1 then
+      if coalesce(jsonb_typeof(d -> 'amount'), '') <> 'number' or (d ->> 'amount')::numeric < 1 then
         raise exception 'Cargá un monto mayor a cero' using errcode = '23514';
       end if;
       new.details := jsonb_build_object('amount', d -> 'amount', 'currency', cur);

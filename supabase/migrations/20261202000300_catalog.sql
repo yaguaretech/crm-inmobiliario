@@ -40,10 +40,10 @@ create table public.units (
 );
 create index units_org_development_idx on public.units (org_id, development_id);
 
-create trigger developments_touch before update on public.developments
-  for each row execute function app.touch_updated_at();
-create trigger units_touch before update on public.units
-  for each row execute function app.touch_updated_at();
+create trigger developments_system_columns before insert or update on public.developments
+  for each row execute function app.system_columns();
+create trigger units_system_columns before insert or update on public.units
+  for each row execute function app.system_columns();
 
 -- A lead's property of interest must belong to the same organization.
 alter table public.leads

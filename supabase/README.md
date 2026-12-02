@@ -23,6 +23,9 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 - Todos los miembros leen clientes, leads e historial de su organización (supuesto a
   confirmar con Solari). Un asesor edita solo sus leads; reasignar es de admin; el asesor que
   crea un lead queda asignado. Catálogo: lee cualquiera, escribe el admin.
+- Las columnas de sistema (`created_at`, `updated_at`, `created_by`, `last_interaction_at`,
+  y `created_via` después del alta) las pone la base aunque el usuario mande otra cosa por la
+  Data API de Supabase.
 - Cambiar la etapa de un lead deja una interacción `cambio_etapa` en la misma transacción.
 - `details` de cada interacción se valida contra `fields` del tipo y se guarda limpio.
 - Las filas de un módulo (`aguavista_lots`) no se ven si la organización no lo tiene activo.

@@ -138,6 +138,28 @@ values ('40000000-0000-0000-0000-0000000000a9', '30000000-0000-0000-0000-0000000
 select t.ok((select assigned_agent_id from leads where id = '40000000-0000-0000-0000-0000000000a9') = '00000000-0000-0000-0000-0000000000a2',
   'an agent who creates a lead is assigned to it');
 
+-- System columns: the Data API exposes the tables, so the database sets them, not the caller.
+insert into leads (id, client_id, channel, operation, created_via, created_by, created_at, updated_at, last_interaction_at)
+values ('40000000-0000-0000-0000-0000000000a8', '30000000-0000-0000-0000-00000000000a', 'web', 'compra', 'ia',
+        '00000000-0000-0000-0000-0000000000a1', '2020-01-01', '2020-01-01', '2030-01-01');
+select t.ok((select created_by = auth.uid() and created_at > now() - interval '1 minute' and updated_at > now() - interval '1 minute'
+                    and last_interaction_at is null and created_via = 'ia'
+             from leads where id = '40000000-0000-0000-0000-0000000000a8'),
+  'on insert, created_by/created_at/updated_at/last_interaction_at are set by the database (created_via is kept)');
+select set_config('t.before', (select row(created_by, created_at, created_via, last_interaction_at)::text from leads where id = '40000000-0000-0000-0000-0000000000a2'), false);
+update leads set created_by = '00000000-0000-0000-0000-0000000000a3', created_at = '2020-01-01', created_via = 'import',
+                 last_interaction_at = '2030-01-01', updated_at = '2020-01-01'
+where id = '40000000-0000-0000-0000-0000000000a2';
+select t.ok((select row(created_by, created_at, created_via, last_interaction_at)::text = current_setting('t.before') and updated_at > now() - interval '1 minute'
+             from leads where id = '40000000-0000-0000-0000-0000000000a2'),
+  'on update, created_by/created_at/created_via/last_interaction_at/updated_at cannot be overwritten');
+insert into clients (id, name, phone, created_at, updated_at) values ('30000000-0000-0000-0000-0000000000a9', 'Fechas', '0981 222 333', '2020-01-01', '2020-01-01');
+select t.ok((select created_at > now() - interval '1 minute' and updated_at > now() - interval '1 minute' from clients where id = '30000000-0000-0000-0000-0000000000a9'),
+  'client created_at/updated_at are set by the database on insert');
+update clients set created_at = '2020-01-01' where id = '30000000-0000-0000-0000-0000000000a9';
+select t.ok((select created_at > now() - interval '1 minute' from clients where id = '30000000-0000-0000-0000-0000000000a9'),
+  'client created_at cannot be overwritten');
+
 select t.ok(t.affected($$ update leads set channel = 'otro' where id = '40000000-0000-0000-0000-0000000000a3' $$) = 0,
   'agent cannot edit a lead assigned to someone else (API: 403)');
 select t.throws($$ update leads set assigned_agent_id = '00000000-0000-0000-0000-0000000000a3' where id = '40000000-0000-0000-0000-0000000000a2' $$,
@@ -164,6 +186,18 @@ select t.throws($$ insert into interactions (lead_id, type_id, author_id, body)
 select t.throws($$ insert into interactions (lead_id, type_id, author_id, details)
   select '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), '{"amount": 0, "currency": "USD"}' from interaction_types where key = 'presupuesto' $$,
   '23514', 'an amount must be positive');
+select t.throws($$ insert into interactions (lead_id, type_id, author_id, details)
+  select '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), '{"currency": "USD"}' from interaction_types where key = 'oferta' $$,
+  '23514', 'an amount is required');
+insert into interactions (id, lead_id, type_id, author_id, body, occurred_at, created_at)
+select '50000000-0000-0000-0000-0000000000a1', '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), 'llamé', null, '2020-01-01'
+from interaction_types where key = 'llamada';
+select t.ok((select occurred_at > now() - interval '1 minute' and created_at > now() - interval '1 minute'
+             from interactions where id = '50000000-0000-0000-0000-0000000000a1'),
+  'an explicit null occurred_at means now, and created_at is set by the database');
+select t.ok((select l.last_interaction_at = i.occurred_at from leads l join interactions i on i.lead_id = l.id
+             where i.id = '50000000-0000-0000-0000-0000000000a1'),
+  'a new interaction moves last_interaction_at even though users cannot write it');
 select t.throws($$ insert into interactions (lead_id, type_id, author_id, body, occurred_at)
   select '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), 'x', now() + interval '1 day' from interaction_types where key = 'nota' $$,
   '23514', 'occurred_at cannot be in the future');
