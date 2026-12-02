@@ -9,10 +9,12 @@ venderlo a otras inmobiliarias. Si se construye a medida de Solari, ese trabajo 
 
 ## Decisión
 - Una base única (Supabase/Postgres) con `org_id` NOT NULL en todas las tablas de negocio y
-  RLS con `current_org_id()` leído del claim del JWT. La API (FastAPI) además filtra por
+  RLS con `app.org_id()`, que lee el claim `org_id` del JWT y solo lo acepta si el usuario
+  tiene una membresía activa en esa organización. La API (FastAPI) además filtra por
   organización en cada consulta (defensa en profundidad).
 - Membresías (`memberships`) con rol `admin` o `agent`; `superadmin` para Yaguaretech.
-  Un Custom Access Token Hook de Supabase agrega `org_id` y `role` al JWT.
+  Un Custom Access Token Hook de Supabase agrega `org_id` y `org_role` al JWT (no `role`, que
+  Supabase usa para el rol de Postgres). Una membresía activa por usuario.
 - La organización **siempre** sale del token. El subdominio (`solari.yaguaretech.net`) solo
   elige la marca de la pantalla de login.
 - Marca y límites en `organizations.settings`. Etapas y tipos de interacción como datos.

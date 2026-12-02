@@ -8,10 +8,35 @@ Pendiente de implementar (Sprint 01, backend). Esta carpeta va a tener el servic
 2. **Reglas:** las de `../web/src/mocks/handlers.ts`, que es una implementación de referencia,
    y los casos de `../web/src/mocks/api.test.ts` (aislamiento, módulos, permisos, filtros).
    Conviene portar esos casos a pytest con dos organizaciones de prueba.
-3. **Auth:** validar el JWT de Supabase; `org_id` y `role` desde los claims. Nunca aceptar
+3. **Auth:** validar el JWT de Supabase; `org_id` y `org_role` desde los claims (`role` es de Supabase
+   y vale `authenticated`). Nunca aceptar
    `org_id` del request.
 4. **Módulos:** dependencia `require_module("aguavista")` en el router del módulo → 404 si
    la organización no lo tiene activo.
+
+## Conexión a la base y errores
+El esquema está en `../supabase/migrations/` y aplica las reglas de organización y rol con RLS.
+La API las aprovecha como segunda barrera: en cada request abre una transacción con el rol
+del usuario en vez de usar el service role.
+
+```sql
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '<claims del JWT ya validado>', true);
+-- consultas del endpoint
+commit;
+```
+
+El service role queda para el alta de organizaciones y tareas internas.
+
+| Error de Postgres | Respuesta |
+|---|---|
+| `23505` en `clients_org_phone_key` | 409 `duplicate_phone` |
+| `42501` (RLS o trigger: reasignar siendo asesor, interacción en lead ajeno) | 403 `forbidden` |
+| Update/select sin filas por RLS | 404 si no existe para esa organización; 403 si el lead existe pero es de otro asesor |
+| `23503` (referencia a otra organización) | 422 `invalid` o 404, según el campo |
+| `23514` (validación de `details`, fecha futura, etc.) | 422 `invalid` con el mensaje |
+| `P0002` en funciones de módulo | 404 `not_found` |
 
 ## Para conectar el front
 Definir `NEXT_PUBLIC_API_URL` (p. ej. `https://api.yaguaretech.net/api/v1`) en Amplify;

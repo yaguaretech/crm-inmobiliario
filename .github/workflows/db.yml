@@ -1,0 +1,31 @@
+# Applies the Supabase migrations to a clean Postgres and runs the RLS tests.
+name: Base de datos
+
+on:
+  pull_request:
+    paths: ["supabase/**", ".github/workflows/db.yml"]
+  push:
+    branches: [main]
+    paths: ["supabase/**", ".github/workflows/db.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Lowest major version Supabase runs today.
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Migraciones y tests de RLS
+        run: supabase/tests/run.sh
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
