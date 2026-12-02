@@ -4,9 +4,8 @@ import Link from "next/link";
 
 import { StagePill } from "@/components/domain/leads";
 import { UnitStatusPill } from "@/components/domain/units";
-import { Card, CardHeader, EmptyState, ErrorBox, Facts, PageHeader, Spinner } from "@/components/ui";
-import { ButtonLink } from "@/components/ui";
-import { errorText, isStatus, useDevelopment, useHasModule, useLeads, useStages, useUnit } from "@/lib/api/queries";
+import { ButtonLink, Card, CardHeader, EmptyState, ErrorBox, Facts, PageHeader, Spinner } from "@/components/ui";
+import { errorText, isStatus, useAguavistaLots, useDevelopment, useHasModule, useLeads, useStages, useUnit } from "@/lib/api/queries";
 import { ago, money, UNIT_KIND_LABEL } from "@/lib/format";
 import { useRouteId } from "@/lib/routing/use-route-id";
 
@@ -17,6 +16,8 @@ export default function UnitPage() {
   const leads = useLeads({ unit_id: id });
   const stages = useStages();
   const aguavista = useHasModule("aguavista");
+  // Only units that are lots of the master plan link to it; never match by development name.
+  const lots = useAguavistaLots(aguavista.enabled);
 
   if (unit.error)
     return isStatus(unit.error, 404) ? (
@@ -39,7 +40,7 @@ export default function UnitPage() {
         subtitle={<UnitStatusPill status={u.status} />}
         actions={
           <>
-            {aguavista.enabled && dev.data?.name.toLowerCase() === "aguavista" && <ButtonLink href={`/aguavista?lote=${u.id}`}>Ver en el master plan</ButtonLink>}
+            {aguavista.enabled && lots.data?.some((l) => l.unit_id === u.id) && <ButtonLink href={`/aguavista?lote=${u.id}`}>Ver en el master plan</ButtonLink>}
             {u.status !== "vendido" && (
               <ButtonLink href={`/leads/nuevo?unidad=${u.id}${u.development_id ? `&desarrollo=${u.development_id}` : ""}`} variant="primary">
                 Nuevo lead

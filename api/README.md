@@ -42,41 +42,22 @@ El service role queda para el alta de organizaciones y tareas internas.
 Definir `NEXT_PUBLIC_API_URL` (p. ej. `https://api.yaguaretech.net/api/v1`) en Amplify;
 con eso el front deja de usar los mocks. CORS para `*.yaguaretech.net`.
 
-## Interacciones (Sprint 02)
+## Interacciones
 Contrato en el tag `interacciones` del OpenAPI; casos en `describe("interacciones")` de
-`api.test.ts`. Tablas sugeridas:
+`api.test.ts`. Tablas `interaction_types` e `interactions` en
+`../supabase/migrations/20261202000200_crm.sql`.
 
-```sql
-create table interaction_types (
-  id uuid primary key default gen_random_uuid(),
-  org_id uuid not null references organizations(id),
-  key text not null,              -- nota, llamada, mensaje, visita, presupuesto, financiacion, oferta, cambio_etapa
-  name text not null,
-  position int not null,
-  fields text not null check (fields in ('none','amount','financing','stage_change')),
-  system boolean not null default false,
-  unique (org_id, key)
-);
-
-create table interactions (
-  id uuid primary key default gen_random_uuid(),
-  org_id uuid not null references organizations(id),
-  lead_id uuid not null references leads(id) on delete cascade,
-  type_id uuid not null references interaction_types(id),
-  body text,
-  details jsonb not null default '{}',
-  author_id uuid references auth.users(id),
-  occurred_at timestamptz not null default now(),
-  created_at timestamptz not null default now()
-);
-create index on interactions (org_id, lead_id, occurred_at desc);
-```
-
-Reglas que no salen del esquema:
-- Registrar requiere el mismo permiso que editar el lead (admin o asesor asignado → si no, 403).
-- `details` se valida contra `fields` del tipo y se guarda limpio (sin claves de más); los tipos
-  `system` no se aceptan por POST (422).
-- `occurred_at` no puede ser futuro; si es más reciente que `leads.last_interaction_at`, lo actualiza.
+Lo que ya hace la base:
+- Registrar requiere el mismo permiso que editar el lead (admin o asesor asignado): RLS.
+- `details` se valida contra `fields` del tipo y se guarda limpio; `occurred_at` no puede ser
+  futuro y un `null` es ahora (trigger, `23514` → 422).
+- `last_interaction_at` sube solo con cada interacción más reciente.
 - `PATCH /leads/{id}` con cambio de etapa inserta un `cambio_etapa` con `{from_stage_id, to_stage_id}`
-  en la misma transacción. `POST /leads` con `note` inserta una `nota`, también en la misma transacción.
-- Los tipos por defecto se crean en el onboarding de la organización, como las etapas.
+  en la misma transacción (trigger).
+- Los tipos por defecto se crean en el alta (`app.create_organization()`), como las etapas.
+
+Lo que queda en la API:
+- Un tipo `system` responde **422** según el contrato: validarlo antes del insert, porque la
+  política de RLS lo rechaza con `42501`, que en la tabla de arriba es 403. (Un tipo de otra
+  organización ya sale como `23514` del trigger.)
+- `POST /leads` con `note` inserta la `nota` en la misma transacción que el lead.

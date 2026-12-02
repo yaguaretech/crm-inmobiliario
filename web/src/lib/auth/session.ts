@@ -5,7 +5,7 @@
  * mock API reads the same way the real API will read the Supabase JWT: the organization
  * and role come from the token, never from the request.
  * When Supabase is set up, `getAccessToken` reads `supabase.auth.getSession()` instead and
- * the magic link replaces the demo user picker (see lib/auth/README.md).
+ * the magic link replaces the demo user picker (see the adapter notes in lib/auth/index.ts).
  */
 const KEY = "crm-session-token";
 

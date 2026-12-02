@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { AvailabilityStack, UnitTable } from "@/components/domain/units";
 import { ButtonLink, Card, CardHeader, EmptyState, ErrorBox, Facts, PageHeader, Select, Spinner } from "@/components/ui";
-import { errorText, isStatus, useDevelopment, useHasModule, useUnits } from "@/lib/api/queries";
+import { errorText, isStatus, useAguavistaPlan, useDevelopment, useHasModule, useUnits } from "@/lib/api/queries";
 import type { UnitStatus } from "@/lib/api/types";
 import { UNIT_STATUS_LABEL } from "@/lib/format";
 import { useRouteId } from "@/lib/routing/use-route-id";
@@ -17,6 +17,8 @@ export default function DevelopmentPage() {
   const units = useUnits({ development_id: id, status: status || undefined }, !!dev.data);
   const stock = useUnits({ development_id: id }, !!dev.data);
   const aguavista = useHasModule("aguavista");
+  // The module config says which development has the master plan; never match by name.
+  const plan = useAguavistaPlan(aguavista.enabled);
 
   if (dev.error)
     return isStatus(dev.error, 404) ? (
@@ -28,7 +30,7 @@ export default function DevelopmentPage() {
     );
   if (!dev.data) return <Spinner />;
   const d = dev.data;
-  const isAguavista = aguavista.enabled && d.name.toLowerCase() === "aguavista";
+  const hasMasterPlan = aguavista.enabled && plan.data?.development_id === d.id;
 
   return (
     <div className="space-y-5">
@@ -38,7 +40,7 @@ export default function DevelopmentPage() {
         subtitle={[d.city, d.status].filter(Boolean).join(" · ")}
         actions={
           <>
-            {isAguavista && <ButtonLink href="/aguavista">Ver master plan</ButtonLink>}
+            {hasMasterPlan && <ButtonLink href="/aguavista">Ver master plan</ButtonLink>}
             <ButtonLink href={`/leads/nuevo?desarrollo=${d.id}`}>Nuevo lead</ButtonLink>
             <ButtonLink href={`/leads?development_id=${d.id}&vista=lista`} variant="primary">
               {d.open_lead_count} {d.open_lead_count === 1 ? "lead abierto" : "leads abiertos"}

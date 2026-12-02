@@ -2,7 +2,7 @@
 
 /*
   Product tokens. Neutral base shared by every organization; the organization's brand only
-  sets --brand / --brand-ink / --brand-accent at runtime (lib/tenant/theme.tsx), from
+  sets --brand / --brand-ink / --brand-accent at runtime (lib/tenant/theme.ts), from
   organizations.settings. Never hardcode a client's color in a component.
 */
 :root {
