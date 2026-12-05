@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.3.0
+  version: 0.3.1
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -90,7 +90,7 @@ paths:
       summary: Clientes de la organización. `q` busca por nombre, teléfono o email; `phone` busca duplicados exactos (normalizados).
       parameters:
         - { name: q, in: query, schema: { type: string, maxLength: 200 } }
-        - { name: phone, in: query, schema: { type: string, maxLength: 30 } }
+        - { name: phone, in: query, schema: { type: string, maxLength: 30 }, description: "Duplicado exacto, comparado en E.164 con el país de la inmobiliaria" }
       responses:
         "200":
           description: OK
@@ -431,7 +431,7 @@ components:
       required: [name, phone]
       properties:
         name: { type: string, minLength: 1, maxLength: 200 }
-        phone: { type: string, minLength: 6, maxLength: 30, description: "Se normaliza a E.164 para detectar duplicados" }
+        phone: { type: string, minLength: 6, maxLength: 30, description: "Se guarda como se escribió; para detectar duplicados se compara en E.164 con el país de la inmobiliaria (en Paraguay, `0982 000 222` = `+595 982 000 222`)" }
         email: { type: [string, "null"], format: email, maxLength: 254 }
         notes: { type: [string, "null"], maxLength: 5000 }
 

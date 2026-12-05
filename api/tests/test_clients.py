@@ -152,6 +152,56 @@ class TestCreate:
         assert len(r.json()["email"]) == 253
 
 
+class TestPhoneNormalization:
+    """Organization A normalizes as in Paraguay (595); B has no country (digits only, as before)."""
+
+    def test_the_local_form_of_an_existing_number_is_a_duplicate(
+        self, client: TestClient, mint: Mint, crm: dict[str, str]
+    ) -> None:
+        r = client.post("/api/v1/clients", json={"name": "Otro", "phone": "0981 555 101"}, headers=auth(mint(AGENT_A)))
+        assert assert_problem(r, 409, "duplicate_phone")["detail"] == crm["marcos"]
+        patch = client.patch(
+            f"/api/v1/clients/{crm['no_leads']}", json={"phone": "0982 000 222"}, headers=auth(mint(AGENT_A))
+        )
+        assert assert_problem(patch, 409, "duplicate_phone")["detail"] == crm["lucia"]
+
+    def test_the_exact_lookup_and_the_search_find_either_form(
+        self, client: TestClient, mint: Mint, crm: dict[str, str]
+    ) -> None:
+        token = mint(AGENT_A)
+        for phone in ("0981 555 101", "981 555 101", "595981555101", "+595 981 555 101"):
+            assert [c["id"] for c in _list(client, token, phone=phone)] == [crm["marcos"]], phone
+        assert [c["id"] for c in _list(client, token, q="0981 555")] == [crm["marcos"]]
+        lead_ids = [
+            lead["id"] for lead in client.get("/api/v1/leads", params={"q": "0982 000"}, headers=auth(token)).json()
+        ]
+        assert crm["lead_lucia_dev"] in lead_ids
+        assert crm["lucia"] in [c["id"] for c in _list(client, token, q="000 222")]  # a middle fragment
+        assert _list(client, token, q="0") == []  # only zeros: no phone search (it would match everyone)
+
+    def test_a_foreign_number_with_plus_is_kept_as_written(self, client: TestClient, mint: Mint) -> None:
+        token = mint(AGENT_A)
+        first = client.post(
+            "/api/v1/clients", json={"name": "Desde Posadas", "phone": "+54 9 376 499 0001"}, headers=auth(token)
+        )
+        assert first.status_code == 201, first.text
+        assert (
+            first.json()["phone"] == "+54 9 376 499 0001"
+        )  # what the user typed is kept; only the comparison is normalized
+        again = client.post(
+            "/api/v1/clients", json={"name": "Otra vez", "phone": "0054 9 376 499 0001"}, headers=auth(token)
+        )
+        assert assert_problem(again, 409, "duplicate_phone")["detail"] == first.json()["id"]
+
+    def test_an_organization_without_country_compares_digits_only(
+        self, client: TestClient, mint: Mint, crm: dict[str, str]
+    ) -> None:
+        token = mint(ADMIN_B)  # Beta has "+595 981 555 101" (marcos_b)
+        assert _list(client, token, phone="0981 555 101") == []
+        r = client.post("/api/v1/clients", json={"name": "Local en Beta", "phone": "0981 555 101"}, headers=auth(token))
+        assert r.status_code == 201, r.text
+
+
 class TestGet:
     def test_the_record_brings_all_its_leads_newest_first(
         self, client: TestClient, mint: Mint, crm: dict[str, str]

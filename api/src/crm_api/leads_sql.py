@@ -77,6 +77,12 @@ def digits(text: str) -> str:
     return "".join(ch for ch in text if ch.isdigit())
 
 
+def phone_fragment(text: str) -> str:
+    """The digits of a free-text search, for a substring match on phone_normalized (E.164 without
+    "+"). Leading zeros are dropped: a local "0982 000" is stored as 595982000…. Empty: no match."""
+    return digits(text).lstrip("0")
+
+
 def query_text(value: str | None, name: str, label: str, limit: int) -> str | None:
     """A text query parameter, stripped; blank is None. NUL or longer than `limit` is 422."""
     if value is None:

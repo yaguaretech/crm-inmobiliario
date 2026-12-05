@@ -55,7 +55,7 @@ insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000b1', 'admin@b.test'),
   ('00000000-0000-0000-0000-0000000000c1', 'nobody@c.test');
 
-select set_config('t.org_a', app.create_organization('alfa', 'Inmobiliaria Alfa', '{"display_name":"Alfa","primary":"#FFD500","primary_ink":"#000000"}')::text, false);
+select set_config('t.org_a', app.create_organization('alfa', 'Inmobiliaria Alfa', '{"display_name":"Alfa","primary":"#FFD500","primary_ink":"#000000"}', '595')::text, false);
 select set_config('t.org_b', app.create_organization('beta', 'Inmobiliaria Beta', '{"display_name":"Beta","primary":"#2F6F5E","primary_ink":"#FFFFFF"}')::text, false);
 
 select app.add_member(current_setting('t.org_a')::uuid, '00000000-0000-0000-0000-0000000000a1', 'admin', 'Admin A', 'admin@a.test');
@@ -106,6 +106,20 @@ select t.ok(
 select t.throws($$ insert into memberships (org_id, user_id, role) select '$$ || current_setting('t.org_b') || $$', '00000000-0000-0000-0000-0000000000a2', 'agent' $$,
   '23505', 'a user has one active membership at a time');
 
+-- ───────── phone normalization ─────────
+
+select t.ok((select array_agg(app.normalize_phone(p, '595')) from unnest(array[
+    '0982 000 222', '982 000 222', '595982000222', '+595 982 000 222', '00595 982 000 222', '(0982) 000-222']) as p)
+  = array_fill('595982000222'::text, array[6]), 'Paraguay: the local and the international forms are one number');
+select t.ok(app.normalize_phone('021 600 100', '595') = '59521600100', 'Paraguay: a landline drops the trunk 0 and gets the code');
+select t.ok(app.normalize_phone('+54 9 376 400 0001', '595') = '5493764000001', 'a foreign number with + is kept as written');
+select t.ok(app.normalize_phone('0376 15 400 0001', '54') = '0376154000001' and app.normalize_phone('0982 000 222', null) = '0982000222',
+  'other countries and agencies without a country keep the digits');
+select t.ok((select phone_country from organizations where id = current_setting('t.org_a')::uuid) = '595'
+            and (select phone_country from organizations where id = current_setting('t.org_b')::uuid) is null,
+  'onboarding stores the country; the old 3-argument call still works');
+select t.throws($$ update organizations set phone_country = '+595' where slug = 'beta' $$, '23514', 'the country is digits only');
+
 -- ───────── anonymous ─────────
 
 set role anon;
@@ -129,6 +143,11 @@ select t.throws($$ insert into clients (org_id, name, phone) values ('$$ || curr
   '42501', 'cannot create a client in another organization');
 select t.throws($$ insert into clients (name, phone) values ('Duplicado', '(595) 981-000-111') $$,
   '23505', 'duplicate phone within the organization (API: 409)');
+select t.throws($$ insert into clients (name, phone) values ('Duplicado local', '0981 000 111') $$,
+  '23505', 'the local form of an existing number is a duplicate too');
+insert into clients (id, name, phone, phone_normalized) values ('30000000-0000-0000-0000-0000000000a8', 'Forzado', '0985 123 456', '1');
+select t.ok((select phone_normalized from clients where id = '30000000-0000-0000-0000-0000000000a8') = '595985123456',
+  'phone_normalized is set by the database, whatever the user sends');
 select t.ok(t.affected($$ insert into clients (name, phone) values ('Mismo tel que B', '+54 376 400 0001') $$) = 1,
   'the same phone is fine in another organization');
 select t.throws($$ insert into leads (client_id, channel, operation) values ('30000000-0000-0000-0000-00000000000b', 'web', 'compra') $$,
@@ -317,5 +336,21 @@ select t.ok((select i.details = '{"from_agent": {"id": "00000000-0000-0000-0000-
              from interactions i join interaction_types t on t.id = i.type_id
              where i.lead_id = '40000000-0000-0000-0000-0000000000a4' and t.key = 'reasignacion'),
   'the history keeps the id of the deleted agent (their name is gone)');
+
+-- ───────── setting the country of an agency that already has clients ─────────
+
+insert into clients (id, org_id, name, phone, created_at) values
+  ('30000000-0000-0000-0000-0000000000b2', current_setting('t.org_b')::uuid, 'Local viejo', '0982 000 222', now() - interval '2 days'),
+  ('30000000-0000-0000-0000-0000000000b3', current_setting('t.org_b')::uuid, 'Internacional', '+595 982 000 222', now() - interval '1 day'),
+  ('30000000-0000-0000-0000-0000000000b4', current_setting('t.org_b')::uuid, 'Otro local', '0985 000 333', now());
+select t.ok((select array_agg(client_name) from app.set_phone_country(current_setting('t.org_b')::uuid, '595')) = '{Local viejo}',
+  'setting the country lists the client that would duplicate another');
+select t.ok((select array_agg(phone_normalized order by name) from clients where id in (
+               '30000000-0000-0000-0000-0000000000b2', '30000000-0000-0000-0000-0000000000b3', '30000000-0000-0000-0000-0000000000b4'))
+            = '{595982000222,0982000222,595985000333}',
+  'the others are recomputed; the duplicate keeps its old number');
+select t.throws($$ update clients set notes = 'x' where id = '30000000-0000-0000-0000-0000000000b2' $$,
+  '23505', 'editing the listed duplicate answers 409 until it is merged');
+select t.throws($$ select app.set_phone_country(gen_random_uuid(), '595') $$, 'P0002', 'an unknown organization is not found');
 
 \echo 'all RLS tests passed'

@@ -431,7 +431,7 @@ export interface components {
         /** @description Los textos no pueden tener el carácter NUL (422). */
         ClientInput: {
             name: string;
-            /** @description Se normaliza a E.164 para detectar duplicados */
+            /** @description Se guarda como se escribió; para detectar duplicados se compara en E.164 con el país de la inmobiliaria (en Paraguay, `0982 000 222` = `+595 982 000 222`) */
             phone: string;
             /** Format: email */
             email?: string | null;
@@ -790,6 +790,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description Duplicado exacto, comparado en E.164 con el país de la inmobiliaria */
                 phone?: string;
             };
             header?: never;

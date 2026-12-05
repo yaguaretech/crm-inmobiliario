@@ -19,7 +19,7 @@ import type {
   Unit,
 } from "@/lib/api/types";
 
-import { db, newId, normalizePhone, nowIso, save } from "./db";
+import { db, digitCount, newId, normalizePhone, nowIso, phoneFragment, save } from "./db";
 import type { AguavistaLotRecord, ClientRecord, InteractionRecord, InteractionTypeRecord, LeadRecord, OrgRecord, UnitRecord, UserRecord } from "./seed";
 
 /**
@@ -315,8 +315,9 @@ export const handlers = [
       if (bad) return bad;
       let rows = db().clients.filter((c) => c.org_id === ctx.org.id);
       // Present without digits (blank or "?phone=") matches nothing, like the API.
-      if (phone !== null) rows = rows.filter((c) => normalizePhone(phone) !== "" && normalizePhone(c.phone) === normalizePhone(phone));
-      if (q) rows = rows.filter((c) => includes(c.name, q) || includes(c.email, q) || normalizePhone(c.phone).includes(normalizePhone(q) || "~"));
+      const country = ctx.org.phone_country;
+      if (phone !== null) rows = rows.filter((c) => digitCount(phone) > 0 && normalizePhone(c.phone, country) === normalizePhone(phone, country));
+      if (q) rows = rows.filter((c) => includes(c.name, q) || includes(c.email, q) || normalizePhone(c.phone, country).includes(phoneFragment(q) || "~"));
       return HttpResponse.json(rows.map(toClientSummary).sort((a, b) => (b.last_activity_at ?? "").localeCompare(a.last_activity_at ?? "")));
     }),
   ),
@@ -329,8 +330,9 @@ export const handlers = [
       const bad = badText({ name: body.name, phone: body.phone, email: body.email, notes: body.notes });
       if (bad) return bad;
       if (badEmail(body.email)) return problem(422, "Revisá el email", "invalid", "email");
-      if (!body.name?.trim() || normalizePhone(body.phone ?? "").length < 6) return problem(422, "Completá nombre y un teléfono válido", "invalid");
-      const dup = db().clients.find((c) => c.org_id === ctx.org.id && normalizePhone(c.phone) === normalizePhone(body.phone));
+      if (!body.name?.trim() || digitCount(body.phone ?? "") < 6) return problem(422, "Completá nombre y un teléfono válido", "invalid");
+      const country = ctx.org.phone_country;
+      const dup = db().clients.find((c) => c.org_id === ctx.org.id && normalizePhone(c.phone, country) === normalizePhone(body.phone, country));
       if (dup) return problem(409, `Ya existe un cliente con ese teléfono: ${dup.name}`, "duplicate_phone", dup.id);
       const row: ClientRecord = { id: newId("cli"), org_id: ctx.org.id, name: body.name.trim(), phone: body.phone.trim(), email: cleanOptional(body.email), notes: cleanOptional(body.notes), created_at: nowIso() };
       db().clients.push(row);
@@ -365,8 +367,9 @@ export const handlers = [
       if (body.email !== undefined) body.email = cleanOptional(body.email);
       if (body.notes !== undefined) body.notes = cleanOptional(body.notes);
       if (body.phone !== undefined) {
-        if (normalizePhone(body.phone).length < 6) return problem(422, "El teléfono no es válido", "invalid");
-        const dup = db().clients.find((x) => x.org_id === ctx.org.id && x.id !== c.id && normalizePhone(x.phone) === normalizePhone(body.phone!));
+        if (digitCount(body.phone) < 6) return problem(422, "El teléfono no es válido", "invalid");
+        const country = ctx.org.phone_country;
+        const dup = db().clients.find((x) => x.org_id === ctx.org.id && x.id !== c.id && normalizePhone(x.phone, country) === normalizePhone(body.phone!, country));
         if (dup) return problem(409, `Ya existe un cliente con ese teléfono: ${dup.name}`, "duplicate_phone", dup.id);
       }
       if (body.name !== undefined && !body.name.trim()) return problem(422, "El nombre no puede quedar vacío", "invalid");
@@ -399,7 +402,7 @@ export const handlers = [
         rows = rows.filter((l) => l.development_id === dev || (l.unit_id !== null && unitsOfDev.has(l.unit_id)));
       }
       const leads = rows.map(toLead);
-      const filtered = q ? leads.filter((l) => includes(l.client.name, q) || normalizePhone(l.client.phone).includes(normalizePhone(q) || "~")) : leads;
+      const filtered = q ? leads.filter((l) => includes(l.client.name, q) || normalizePhone(l.client.phone, ctx.org.phone_country).includes(phoneFragment(q) || "~")) : leads;
       return HttpResponse.json(filtered.sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
     }),
   ),

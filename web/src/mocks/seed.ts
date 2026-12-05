@@ -10,9 +10,10 @@ import solari from "./fixtures/solari.json";
  * - Solari Bienes Raíces: catalog surveyed from its website, the `aguavista` module on.
  * - Inmobiliaria Río Claro: fictitious demo organization, no optional modules.
  */
-export const DB_VERSION = 7; // 7: the «Cambio de asesor» system type
+export const DB_VERSION = 8; // 7: the «Cambio de asesor» system type; 8: phone_country per organization
 
-export type OrgRecord = { id: string; slug: string; name: string; branding: Branding };
+/** `phone_country`: calling code without "+" used to normalize client phones (organizations.phone_country). */
+export type OrgRecord = { id: string; slug: string; name: string; branding: Branding; phone_country: string | null };
 export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
 /** `active: false` is a membership that was turned off (the person left the agency). */
 export type UserRecord = { id: string; org_id: string; name: string; email: string; role: Role; active?: boolean };
@@ -273,8 +274,9 @@ function rawSeed(): MockDb {
         slug: "solari",
         name: "Solari Bienes Raíces",
         branding: { display_name: "Solari", logo_url: null, logo_on_dark_url: "/mock-storage/org-solari/logo-blanco.png", nav_style: "dark", primary: "#FFD500", primary_ink: "#000000", accent: "#333333" },
+        phone_country: "595",
       },
-      { id: ORG_DEMO, slug: "rioclaro", name: "Inmobiliaria Río Claro", branding: { display_name: "Río Claro", logo_url: null, logo_on_dark_url: null, nav_style: "light", primary: "#2F6F5E", primary_ink: "#FFFFFF", accent: null } },
+      { id: ORG_DEMO, slug: "rioclaro", name: "Inmobiliaria Río Claro", branding: { display_name: "Río Claro", logo_url: null, logo_on_dark_url: null, nav_style: "light", primary: "#2F6F5E", primary_ink: "#FFFFFF", accent: null }, phone_country: "54" },
     ],
     organization_modules: [
       {

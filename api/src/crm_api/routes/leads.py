@@ -7,7 +7,7 @@ from psycopg import sql
 from ..auth import Caller, get_caller
 from ..db import Conn, Database
 from ..errors import ApiProblem, not_found
-from ..leads_sql import SELECT, as_uuid, digits, get_lead, like_pattern, query_text, to_lead
+from ..leads_sql import SELECT, as_uuid, get_lead, like_pattern, phone_fragment, query_text, to_lead
 from ..schemas import MAX_SEARCH, Channel, Lead, LeadInput, LeadPatch
 from .clients import client_exists
 
@@ -64,9 +64,9 @@ def list_leads(
     if text:
         cond = [sql.SQL("c.name ilike %s")]
         params.append(like_pattern(text))
-        if digits(text):
+        if phone_fragment(text):
             cond.append(sql.SQL("c.phone_normalized like %s"))
-            params.append(like_pattern(digits(text)))
+            params.append(like_pattern(phone_fragment(text)))
         where.append(sql.SQL("({})").format(sql.SQL(" or ").join(cond)))
     query = sql.SQL("{} {} order by l.updated_at desc").format(
         SELECT, sql.SQL("where {}").format(sql.SQL(" and ").join(where)) if where else sql.SQL("")

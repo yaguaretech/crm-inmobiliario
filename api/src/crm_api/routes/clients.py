@@ -10,7 +10,7 @@ from ..auth import Caller, get_caller
 from ..db import Conn, Database
 from ..errors import ApiProblem, not_found
 from ..leads_sql import SELECT as LEAD_SELECT
-from ..leads_sql import as_uuid, digits, like_pattern, query_text, to_lead
+from ..leads_sql import as_uuid, digits, like_pattern, phone_fragment, query_text, to_lead
 from ..schemas import MAX_PHONE, MAX_SEARCH, Client, ClientDetail, ClientInput, ClientPatch, ClientSummary
 
 router = APIRouter(tags=["clientes"])
@@ -43,7 +43,10 @@ def _write_or_duplicate(conn: Conn, phone: str, write: Callable[[], dict[str, An
     except psycopg.errors.UniqueViolation as e:
         if e.diag.constraint_name != "clients_org_phone_key":
             raise
-    dup = conn.execute("select id, name from public.clients where phone_normalized = %s", (digits(phone),)).fetchone()
+    # The same rule as the column (app.normalize_phone with the agency's country).
+    dup = conn.execute(
+        "select id, name from public.clients where phone_normalized = app.normalize_org_phone(%s)", (phone,)
+    ).fetchone()
     name = f": {dup['name']}" if dup else ""
     raise ApiProblem(
         409, f"Ya existe un cliente con ese teléfono{name}", "duplicate_phone", detail=str(dup["id"]) if dup else None
@@ -58,20 +61,21 @@ def list_clients(
     text = query_text(q, "q", "Búsqueda", MAX_SEARCH)  # blank: no search
     # An exact lookup: absent is no filter, but present without digits (blank included)
     # matches nothing; the new-lead form takes the first row as the existing client.
-    exact = None if phone is None else digits(query_text(phone, "phone", "Teléfono", MAX_PHONE) or "")
+    exact = None if phone is None else query_text(phone, "phone", "Teléfono", MAX_PHONE) or ""
     where: list[sql.Composable] = []
     params: list[Any] = []
     if exact is not None:
-        if not exact:
+        if not digits(exact):
             return []
-        where.append(sql.SQL("c.phone_normalized = %s"))
+        # Normalized like the column: "0982 000 222" finds "+595 982 000 222" in a Paraguayan agency.
+        where.append(sql.SQL("c.phone_normalized = app.normalize_org_phone(%s)"))
         params.append(exact)
     if text:
         cond = [sql.SQL("c.name ilike %s"), sql.SQL("c.email ilike %s")]
         params += [like_pattern(text), like_pattern(text)]
-        if digits(text):
+        if phone_fragment(text):
             cond.append(sql.SQL("c.phone_normalized like %s"))
-            params.append(like_pattern(digits(text)))
+            params.append(like_pattern(phone_fragment(text)))
         where.append(sql.SQL("({})").format(sql.SQL(" or ").join(cond)))
     query = sql.SQL("{} {} group by c.id order by last_activity_at desc nulls last, c.created_at desc").format(
         SUMMARY, sql.SQL("where {}").format(sql.SQL(" and ").join(where)) if where else sql.SQL("")

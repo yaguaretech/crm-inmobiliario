@@ -87,9 +87,9 @@ insert into auth.users (id, email) values
   ('{ADMIN_B}', 'admin@b.test'), ('{NOBODY}', 'nobody@c.test');
 select set_config('t.org_a', app.create_organization('alfa', 'Inmobiliaria Alfa',
   '{{"display_name": "Alfa", "primary": "#FFD500", "primary_ink": "#000000",
-     "nav_style": "dark", "internal_note": "x"}}')::text, false);
+     "nav_style": "dark", "internal_note": "x"}}', '595')::text, false);  -- phones normalized as in Paraguay
 select set_config('t.org_b', app.create_organization('beta', 'Inmobiliaria Beta',
-  '{{"display_name": "Beta", "primary": "#2F6F5E", "primary_ink": "#FFFFFF"}}')::text, false);
+  '{{"display_name": "Beta", "primary": "#2F6F5E", "primary_ink": "#FFFFFF"}}')::text, false);  -- no country: digits only
 select app.add_member(current_setting('t.org_a')::uuid, '{ADMIN_A}', 'admin', 'Admin Alfa', 'admin@a.test');
 select app.add_member(current_setting('t.org_a')::uuid, '{AGENT_A}', 'agent', 'Agente Alfa', 'agent@a.test');
 select app.add_member(current_setting('t.org_a')::uuid, '{LEFT_A}', 'agent', 'Ya No Está', 'left@a.test');
