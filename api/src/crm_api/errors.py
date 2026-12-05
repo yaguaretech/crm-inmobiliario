@@ -26,6 +26,8 @@ from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .schemas import UserInputError
+
 log = logging.getLogger("crm_api")
 
 PROBLEM = "application/problem+json"
@@ -102,8 +104,15 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, e: RequestValidationError) -> JSONResponse:
-        fields = sorted({".".join(str(x) for x in err.get("loc", ())[1:]) or "body" for err in e.errors()})
-        return problem_response(ApiProblem(422, "Revisá los datos enviados", "invalid", detail=", ".join(fields)))
+        errors = e.errors()
+        fields = sorted({".".join(str(x) for x in err.get("loc", ())[1:]) or "body" for err in errors})
+        # A message written for the user (schemas.UserInputError) becomes the title; any other
+        # validation error keeps the generic one (pydantic's own messages are in English).
+        own = next(
+            (err["ctx"]["error"] for err in errors if isinstance(err.get("ctx", {}).get("error"), UserInputError)), None
+        )
+        title = str(own) if own is not None else "Revisá los datos enviados"
+        return problem_response(ApiProblem(422, title, "invalid", detail=", ".join(fields)))
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(_: Request, e: StarletteHTTPException) -> JSONResponse:
