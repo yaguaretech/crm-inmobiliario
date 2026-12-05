@@ -48,10 +48,18 @@ export const nowIso = () => new Date().toISOString();
  *  other countries and agencies without one keep the digits. "+…" and "00…" are international. */
 export function normalizePhone(phone: string, country: string | null): string {
   const raw = phone.trim();
-  const d = raw.replace(/\D/g, "");
-  if (raw.startsWith("+")) return d;
-  if (d.startsWith("00")) return d.slice(2);
-  if (country === "595") return d.startsWith("595") && d.length >= 11 ? d : `595${d.replace(/^0+/, "")}`;
+  let d = raw.replace(/\D/g, "");
+  if (raw.startsWith("+")) {
+    // already international
+  } else if (d.startsWith("00")) {
+    d = d.slice(2);
+  } else if (country === "595") {
+    if (!(d.startsWith("595") && d.length >= 11)) return `595${d.replace(/^0+/, "")}`;
+  } else {
+    return d;
+  }
+  // International. People often keep the local 0 after the code ("+595 0981…").
+  if (country === "595" && d.startsWith("5950")) return `595${d.slice(3).replace(/^0+/, "")}`;
   return d;
 }
 

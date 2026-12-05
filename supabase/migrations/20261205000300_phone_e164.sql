@@ -5,7 +5,8 @@
 -- - organizations.phone_country: the country calling code without "+" ("595", "54"), set at onboarding.
 -- - app.normalize_phone(phone, country) is the only rule; the API compares through it too
 --   (app.normalize_org_phone) and the mock (web/src/mocks/db.ts) mirrors it.
--- - Only Paraguay drops the trunk "0" and adds the code. Other countries (Argentina, with its mobile
+-- - Only Paraguay drops the trunk "0" and adds the code (also the "0" people keep after the code,
+--   as in "+595 0981…"). Other countries (Argentina, with its mobile
 --   "9" and local "15") and agencies without a country keep the digits as written, as before,
 --   until there is a real agency there. "+…" and "00…" are international everywhere.
 -- - clients.phone_normalized stops being a generated column (it cannot read the organization): a
@@ -23,14 +24,19 @@ declare
   d text := regexp_replace(raw, '\D', '', 'g');
 begin
   if raw like '+%' then
-    return d;                       -- already international
+    null;                           -- already international
   elsif d like '00%' then
-    return substr(d, 3);            -- international dialing prefix
+    d := substr(d, 3);              -- international dialing prefix
   elsif p_country = '595' then
-    if d like '595%' and length(d) >= 11 then
-      return d;                     -- international, written without "+"
-    end if;
-    return '595' || regexp_replace(d, '^0+', '');
+    if not (d like '595%' and length(d) >= 11) then
+      return '595' || regexp_replace(d, '^0+', '');  -- local: drop the trunk 0, add the code
+    end if;                         -- else international, written without "+"
+  else
+    return d;
+  end if;
+  -- International. People often keep the local 0 after the code ("+595 0981…", "+595 (0)981…").
+  if p_country = '595' and d like '5950%' then
+    return '595' || regexp_replace(substr(d, 4), '^0+', '');
   end if;
   return d;
 end

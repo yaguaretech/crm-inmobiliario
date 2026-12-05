@@ -35,17 +35,31 @@ def _db(request: Request) -> Database:
     return db
 
 
-def _write_or_duplicate(conn: Conn, phone: str, write: Callable[[], dict[str, Any] | None]) -> dict[str, Any] | None:
-    """Runs the write in a savepoint; the phone unique per organization becomes 409 with the existing client's id."""
+def _write_or_duplicate(
+    conn: Conn, phone: str | None, write: Callable[[], dict[str, Any] | None], client_id: uuid.UUID | None = None
+) -> dict[str, Any] | None:
+    """Runs the write in a savepoint; the phone unique per organization becomes 409 with the existing client's id.
+
+    `phone` is the one sent; None on an edit that does not send it, where the trigger still recomputes
+    the stored phone (a client left with its old number by app.set_phone_country): then the stored one
+    is compared. `client_id` (an edit) is never its own duplicate.
+    """
     try:
         with conn.transaction():
             return write()
     except psycopg.errors.UniqueViolation as e:
         if e.diag.constraint_name != "clients_org_phone_key":
             raise
+    if phone is None and client_id is not None:
+        stored = conn.execute("select phone from public.clients where id = %s", (client_id,)).fetchone()
+        phone = stored["phone"] if stored else None
     # The same rule as the column (app.normalize_phone with the agency's country).
     dup = conn.execute(
-        "select id, name from public.clients where phone_normalized = app.normalize_org_phone(%s)", (phone,)
+        """
+        select id, name from public.clients
+        where phone_normalized = app.normalize_org_phone(%s) and id is distinct from %s
+        """,
+        (phone, client_id),
     ).fetchone()
     name = f": {dup['name']}" if dup else ""
     raise ApiProblem(
@@ -134,7 +148,7 @@ def update_client(client_id: str, body: ClientPatch, request: Request, caller: C
                 assignments, sql.Placeholder("id"), CLIENT_COLUMNS
             )
             row = _write_or_duplicate(
-                conn, changes.get("phone", ""), lambda: conn.execute(query, {**changes, "id": cid}).fetchone()
+                conn, changes.get("phone"), lambda: conn.execute(query, {**changes, "id": cid}).fetchone(), cid
             )
         if row is None:
             raise not_found()

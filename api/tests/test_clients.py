@@ -1,13 +1,17 @@
 """Clients: list and search, the phone unique per organization, the record with its leads, editing."""
 
 import itertools
+import json
 from typing import Any
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from .contract import assert_problem, assert_schema
-from .helpers import ADMIN_A, ADMIN_B, AGENT_A, Mint, auth
+from .helpers import ADMIN_A, ADMIN_B, AGENT_A, NOBODY, Mint, auth
+
+GAMMA_BRANDING = json.dumps({"display_name": "Gamma", "primary": "#123456", "primary_ink": "#FFFFFF"})
 
 _phones = itertools.count(1)
 
@@ -192,6 +196,40 @@ class TestPhoneNormalization:
             "/api/v1/clients", json={"name": "Otra vez", "phone": "0054 9 376 499 0001"}, headers=auth(token)
         )
         assert assert_problem(again, 409, "duplicate_phone")["detail"] == first.json()["id"]
+
+    def test_the_local_zero_kept_after_the_code_is_the_same_number(
+        self, client: TestClient, mint: Mint, crm: dict[str, str]
+    ) -> None:
+        token = mint(AGENT_A)
+        for phone in ("+595 0981 555 101", "+595 (0)981 555 101", "595 0981 555 101"):
+            r = client.post("/api/v1/clients", json={"name": "Otro", "phone": phone}, headers=auth(token))
+            assert assert_problem(r, 409, "duplicate_phone")["detail"] == crm["marcos"], phone
+
+    def test_editing_a_client_left_duplicated_by_a_country_change_names_the_other(
+        self, client: TestClient, mint: Mint, schema: str
+    ) -> None:
+        with psycopg.connect(schema, autocommit=True) as conn:
+            org = conn.execute("select app.create_organization('gamma', 'Gamma', %s)", (GAMMA_BRANDING,)).fetchone()
+            assert org is not None
+            org_id = org[0]
+            conn.execute("select app.add_member(%s, %s, 'admin', 'Admin Gamma', 'admin@g.test')", (org_id, NOBODY))
+            rows = conn.execute(
+                """
+                insert into clients (org_id, name, phone, created_at) values
+                  (%s, 'Viejo', '0982 000 777', now() - interval '1 day'), (%s, 'Nuevo', '+595 982 000 777', now())
+                returning id, name
+                """,
+                (org_id, org_id),
+            ).fetchall()
+            ids = {name: str(cid) for cid, name in rows}
+            listed = conn.execute("select client_name from app.set_phone_country(%s, '595')", (org_id,)).fetchall()
+            assert listed == [("Viejo",)]
+            try:
+                r = client.patch(f"/api/v1/clients/{ids['Viejo']}", json={"notes": "x"}, headers=auth(mint(NOBODY)))
+            finally:
+                conn.execute("delete from memberships where org_id = %s", (org_id,))
+        body = assert_problem(r, 409, "duplicate_phone")
+        assert (body["detail"], body["title"]) == (ids["Nuevo"], "Ya existe un cliente con ese teléfono: Nuevo")
 
     def test_an_organization_without_country_compares_digits_only(
         self, client: TestClient, mint: Mint, crm: dict[str, str]

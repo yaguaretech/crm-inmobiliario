@@ -109,11 +109,13 @@ select t.throws($$ insert into memberships (org_id, user_id, role) select '$$ ||
 -- ───────── phone normalization ─────────
 
 select t.ok((select array_agg(app.normalize_phone(p, '595')) from unnest(array[
-    '0982 000 222', '982 000 222', '595982000222', '+595 982 000 222', '00595 982 000 222', '(0982) 000-222']) as p)
-  = array_fill('595982000222'::text, array[6]), 'Paraguay: the local and the international forms are one number');
+    '0982 000 222', '982 000 222', '595982000222', '+595 982 000 222', '00595 982 000 222', '(0982) 000-222',
+    '+595 0982 000 222', '+595 (0)982 000 222', '595 0982 000 222', '00595 0982 000 222']) as p)
+  = array_fill('595982000222'::text, array[10]), 'Paraguay: the local and the international forms are one number, also with the 0 after the code');
 select t.ok(app.normalize_phone('021 600 100', '595') = '59521600100', 'Paraguay: a landline drops the trunk 0 and gets the code');
 select t.ok(app.normalize_phone('+54 9 376 400 0001', '595') = '5493764000001', 'a foreign number with + is kept as written');
-select t.ok(app.normalize_phone('0376 15 400 0001', '54') = '0376154000001' and app.normalize_phone('0982 000 222', null) = '0982000222',
+select t.ok(app.normalize_phone('0376 15 400 0001', '54') = '0376154000001' and app.normalize_phone('0982 000 222', null) = '0982000222'
+            and app.normalize_phone('+595 0982 000 222', '54') = '5950982000222',
   'other countries and agencies without a country keep the digits');
 select t.ok((select phone_country from organizations where id = current_setting('t.org_a')::uuid) = '595'
             and (select phone_country from organizations where id = current_setting('t.org_b')::uuid) is null,
