@@ -289,6 +289,7 @@ class TestStorageUploader:
                 upload("org/units/bad.jpg", photo)
         finally:
             server.shutdown()
+            server.server_close()
         first = seen[0]
         assert first["path"] == "/storage/v1/object/org-public/org/units/a%20b.jpg"
         assert first["headers"]["apikey"] == "sb_secret_test" and "authorization" not in first["headers"]

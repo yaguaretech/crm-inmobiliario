@@ -70,6 +70,7 @@ def storage_uploader(supabase_url: str, secret_key: str, timeout: float = 30) ->
                 status = resp.status
         except urllib.error.HTTPError as e:
             status = e.code
+            e.close()  # the error carries the open response
         except (urllib.error.URLError, TimeoutError) as e:
             raise CatalogImportError(f"cannot reach Storage for {path}: {e}") from e
         if status >= 300:
