@@ -91,8 +91,8 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
 
   useEffect(() => setOpen(false), [pathname]);
 
-  const logout = () => {
-    signOut();
+  const logout = async () => {
+    await signOut();
     qc.clear();
     router.replace(`/ingresar?org=${me.organization.slug}`);
   };

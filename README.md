@@ -29,7 +29,8 @@ pnpm test           # reglas del contrato y lógica de UI
 pnpm lint && pnpm typecheck
 pnpm api:types      # regenera los tipos si cambia docs/api/openapi-v1.yaml
 ```
-En modo demo (sin Supabase) se ingresa eligiendo un usuario de prueba. Organizaciones de
+En modo demo (sin Supabase) se ingresa eligiendo un usuario de prueba; con Supabase, por magic
+link (ver `supabase/README.md` → Login). Organizaciones de
 prueba: `solari` (con el módulo Aguavista) y `rioclaro` (inmobiliaria ficticia, sin módulos).
 
 ## Reglas multi-tenant (resumen, ver `docs/adr/001-multi-tenant.md`)

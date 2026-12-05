@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { ClientSummary, Lead, Me, Stage } from "@/lib/api/types";
-import { call } from "@/test/server";
+import { db } from "@/mocks/db";
+import { call, callWithToken, fakeJwt } from "@/test/server";
 
 /**
  * Executable spec of the API rules (multi-tenant, modules, permissions).
@@ -26,6 +27,32 @@ describe("sesión", () => {
     const rc = await call<Me>(RC_ADMIN, "GET", "/me");
     expect(rc.data.organization.slug).toBe("rioclaro");
     expect(rc.data.modules).toEqual([]);
+  });
+
+  it("un usuario dado de baja tiene sesión válida pero responde 403 no_membership, no 401", async () => {
+    db().users.find((u) => u.id === SOLARI_AGENT)!.active = false;
+    for (const path of ["/me", "/leads", "/modules/aguavista/plan"]) {
+      const r = await call<{ code: string }>(SOLARI_AGENT, "GET", path);
+      expect(r.status).toBe(403);
+      expect(r.data.code).toBe("no_membership");
+    }
+    expect((await call(SOLARI_ADMIN, "GET", "/me")).status).toBe(200);
+  });
+
+  it("con login de Supabase y la API simulada, el email del token elige el usuario de prueba", async () => {
+    const claims = { sub: "6f0c…", role: "authenticated", email: "Carlos@solari.demo", org_id: "uuid-de-la-org", org_role: "agent" };
+    const me = await callWithToken<Me>(fakeJwt(claims), "GET", "/me");
+    expect(me.status).toBe(200);
+    expect(me.data.user.id).toBe(SOLARI_AGENT);
+
+    // The hook leaves org_id out when there is no active membership.
+    const { org_id: _o, org_role: _r, ...noOrg } = claims;
+    const r = await callWithToken<{ code: string }>(fakeJwt(noOrg), "GET", "/me");
+    expect(r.status).toBe(403);
+    expect(r.data.code).toBe("no_membership");
+    expect((await callWithToken(fakeJwt({ ...claims, email: "nadie@otra.com" }), "GET", "/me")).status).toBe(403);
+    expect((await callWithToken("no-es-un-jwt", "GET", "/me")).status).toBe(401);
+    expect((await callWithToken("a.%%%.b", "GET", "/me")).status).toBe(401);
   });
 
   it("la marca pública se pide por slug, sin sesión", async () => {
@@ -134,6 +161,24 @@ describe("permisos sobre leads", () => {
     const r = await call<Lead>(SOLARI_ADMIN, "PATCH", `/leads/${mine.id}`, { assigned_agent_id: SOLARI_OTHER_AGENT });
     expect(r.status).toBe(200);
     expect(r.data.assigned_agent?.id).toBe(SOLARI_OTHER_AGENT);
+  });
+
+  it("a alguien dado de baja no se le asignan leads nuevos, pero conserva los que tenía", async () => {
+    const theirs = await leadOf(SOLARI_OTHER_AGENT);
+    db().users.find((u) => u.id === SOLARI_OTHER_AGENT)!.active = false;
+    const agents = await call<{ id: string }[]>(SOLARI_ADMIN, "GET", "/agents");
+    expect(agents.data.map((a) => a.id)).not.toContain(SOLARI_OTHER_AGENT);
+
+    const mine = await leadOf(SOLARI_AGENT);
+    expect((await call(SOLARI_ADMIN, "PATCH", `/leads/${mine.id}`, { assigned_agent_id: SOLARI_OTHER_AGENT })).status).toBe(422);
+    const client = (await call<ClientSummary[]>(SOLARI_ADMIN, "GET", "/clients")).data[0];
+    expect((await call(SOLARI_ADMIN, "POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", assigned_agent_id: SOLARI_OTHER_AGENT })).status).toBe(422);
+
+    // Their lead still shows them, can be edited and reassigned.
+    const kept = await call<Lead>(SOLARI_ADMIN, "PATCH", `/leads/${theirs.id}`, { channel: "otro" });
+    expect(kept.status).toBe(200);
+    expect(kept.data.assigned_agent?.id).toBe(SOLARI_OTHER_AGENT);
+    expect((await call(SOLARI_ADMIN, "PATCH", `/leads/${theirs.id}`, { assigned_agent_id: SOLARI_AGENT })).status).toBe(200);
   });
 
   it("un lead creado por un asesor queda asignado a ese asesor", async () => {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -9,6 +9,11 @@ info:
     La organización y el rol salen de los claims `org_id` y `org_role` del token; nunca del
     path, del body ni del subdominio. Todo lo que devuelve la API es de esa organización:
     un recurso de otra organización responde **404** (no 403, para no revelar que existe).
+
+    **Usuarios sin inmobiliaria.** Solo entran usuarios invitados (no hay registro abierto).
+    Un token válido de alguien sin membresía activa (dado de baja, o un superadmin de
+    Yaguaretech, que no usa esta API) responde **403** con `code = no_membership` en cualquier
+    ruta con sesión.
 
     **Módulos por organización.** Los módulos opcionales (`aguavista`, y a futuro `chatbot`,
     `meta_inbox`, `public_lots`) se activan en `organization_modules`. Sus rutas responden
@@ -52,6 +57,7 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/NoMembership" }
 
   /stages:
     get:
@@ -68,7 +74,7 @@ paths:
     get:
       tags: [organización]
       operationId: listAgents
-      summary: Asesores y admins de la organización (para asignar y filtrar).
+      summary: Asesores y admins activos de la organización (para asignar y filtrar). Los dados de baja no aparecen.
       responses:
         "200":
           description: OK
@@ -162,7 +168,8 @@ paths:
       operationId: updateLead
       summary: |
         Cambio de etapa, operación, canal o inmueble. Un asesor solo edita los leads que tiene asignados (403).
-        Reasignar (`assigned_agent_id`) es solo para admin (403).
+        Reasignar (`assigned_agent_id`) es solo para admin (403), y solo a un miembro activo: a alguien dado de baja, 422.
+        Los leads que ya tenía conservan la asignación hasta que el admin los reasigne.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/LeadPatch" } } }
@@ -324,6 +331,7 @@ components:
   responses:
     Unauthorized: { description: Sin sesión, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     Forbidden: { description: El rol no puede hacer esta acción, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    NoMembership: { description: "Sesión válida pero sin membresía activa en ninguna organización (`code = no_membership`)", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     NotFound: { description: No existe en esta organización (o el módulo no está activo), content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     Invalid: { description: Datos inválidos, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
 
@@ -333,9 +341,9 @@ components:
       required: [title, status]
       properties:
         type: { type: string }
-        title: { type: string, description: Mensaje para mostrar al usuario, en español }
+        title: { type: string, description: "Mensaje para mostrar al usuario, en español" }
         status: { type: integer }
-        code: { type: string, description: "Código estable: unauthorized, forbidden, not_found, invalid, duplicate_phone" }
+        code: { type: string, description: "Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone" }
         detail: { type: string }
 
     Role: { type: string, enum: [admin, agent], description: "superadmin (Yaguaretech) no usa esta API de cliente" }
@@ -475,7 +483,7 @@ components:
         development_id: { type: [string, "null"] }
         channel: { $ref: "#/components/schemas/Channel" }
         operation: { $ref: "#/components/schemas/Operation" }
-        stage_id: { type: [string, "null"], description: Si se omite, la primera etapa }
+        stage_id: { type: [string, "null"], description: "Si se omite, la primera etapa" }
         assigned_agent_id: { type: [string, "null"], description: "Asesor: siempre queda asignado a sí mismo" }
         created_via: { $ref: "#/components/schemas/CreatedVia" }
         note: { type: [string, "null"], description: "Primera nota: la API la guarda como interacción `nota` en la misma transacción" }

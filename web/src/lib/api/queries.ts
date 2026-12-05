@@ -24,6 +24,7 @@ async function unwrap<T>(p: Promise<{ data?: T; error?: unknown; response: Respo
 
 export const errorText = (e: unknown) => (e instanceof ApiError ? e.problem.title : "Algo salió mal. Probá de nuevo.");
 export const isStatus = (e: unknown, status: number) => e instanceof ApiError && e.problem.status === status;
+export const isCode = (e: unknown, code: string) => e instanceof ApiError && e.problem.code === code;
 
 // ───────── session & organization ─────────
 

@@ -9,7 +9,9 @@ import { getAccessToken } from "@/lib/auth/session";
 export default function Home() {
   const router = useRouter();
   useEffect(() => {
-    router.replace(getAccessToken() ? "/leads" : `/ingresar${window.location.search}`);
+    getAccessToken()
+      .catch(() => null)
+      .then((t) => router.replace(t ? "/leads" : `/ingresar${window.location.search}`));
   }, [router]);
   return <Spinner />;
 }

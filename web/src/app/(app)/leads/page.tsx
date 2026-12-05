@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
-import { BoardSkeleton, filtersFromParams, filtersToQuery, LeadCard, LeadFiltersBar, StagePill, isStale } from "@/components/domain/leads";
+import { BoardSkeleton, filterAgents, filtersFromParams, filtersToQuery, LeadCard, LeadFiltersBar, StagePill, isStale } from "@/components/domain/leads";
 import { Avatar, ButtonLink, Card, EmptyState, ErrorBox, PageHeader, Pill, Spinner } from "@/components/ui";
 import { Icon } from "@/components/ui/icon";
 import { errorText, useAgents, useDevelopments, useLeads, useMe, useStages, useUpdateLead, type LeadFilters } from "@/lib/api/queries";
@@ -75,7 +75,7 @@ function LeadsPage() {
         }
       />
 
-      <LeadFiltersBar value={filters} onChange={setFilters} stages={stages.data ?? []} agents={agents.data ?? []} developments={developments.data ?? []} showStage={view === "list"} />
+      <LeadFiltersBar value={filters} onChange={setFilters} stages={stages.data ?? []} agents={filterAgents(agents.data ?? [], leads.data ?? [])} developments={developments.data ?? []} showStage={view === "list"} />
 
       {leads.error ? (
         <ErrorBox>{errorText(leads.error)}</ErrorBox>

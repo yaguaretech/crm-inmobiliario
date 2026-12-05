@@ -14,7 +14,8 @@ export const DB_VERSION = 6;
 
 export type OrgRecord = { id: string; slug: string; name: string; branding: Branding };
 export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
-export type UserRecord = { id: string; org_id: string; name: string; email: string; role: Role };
+/** `active: false` is a membership that was turned off (the person left the agency). */
+export type UserRecord = { id: string; org_id: string; name: string; email: string; role: Role; active?: boolean };
 export type StageRecord = { id: string; org_id: string; name: string; position: number; kind: "open" | "won" | "lost" };
 export type ClientRecord = {
   id: string;

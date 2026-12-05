@@ -10,7 +10,8 @@ Pendiente de implementar (Sprint 01, backend). Esta carpeta va a tener el servic
    Conviene portar esos casos a pytest con dos organizaciones de prueba.
 3. **Auth:** validar el JWT de Supabase; `org_id` y `org_role` desde los claims (`role` es de Supabase
    y vale `authenticated`). Nunca aceptar
-   `org_id` del request.
+   `org_id` del request. Sin token válido, 401; token válido sin `org_id` (sin membresía
+   activa), 403 `no_membership` en cualquier ruta.
 4. **Módulos:** dependencia `require_module("aguavista")` en el router del módulo → 404 si
    la organización no lo tiene activo.
 
@@ -34,7 +35,7 @@ El service role queda para el alta de organizaciones y tareas internas.
 | `23505` en `clients_org_phone_key` | 409 `duplicate_phone` |
 | `42501` (RLS o trigger: reasignar siendo asesor, interacción en lead ajeno) | 403 `forbidden` |
 | Update/select sin filas por RLS | 404 si no existe para esa organización; 403 si el lead existe pero es de otro asesor |
-| `23503` (referencia a otra organización) | 422 `invalid` o 404, según el campo |
+| `23503` (referencia a otra organización, o asesor dado de baja) | 422 `invalid` o 404, según el campo |
 | `23514` (validación de `details`, fecha futura, etc.) | 422 `invalid` con el mensaje |
 | `P0002` en funciones de módulo | 404 `not_found` |
 

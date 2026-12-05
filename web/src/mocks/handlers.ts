@@ -45,14 +45,41 @@ const notFound = () => problem(404, "No lo encontramos", "not_found");
 
 type Ctx = { user: UserRecord; org: OrgRecord };
 
-/** What the FastAPI dependency will do with the JWT claims. */
-function context(request: Request): Ctx | null {
+/**
+ * What the FastAPI dependency will do with the JWT claims: no valid token is 401; a valid
+ * token without an active membership (left the agency, or Yaguaretech staff) is 403.
+ */
+function context(request: Request): Ctx | "no_membership" | null {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.replace(/^Bearer\s+/i, "");
-  if (!token.startsWith("demo:")) return null;
-  const user = db().users.find((u) => u.id === token.slice(5));
-  const org = user && db().organizations.find((o) => o.id === user.org_id);
-  return user && org ? { user, org } : null;
+  let user: UserRecord | undefined;
+  if (token.startsWith("demo:")) {
+    user = db().users.find((u) => u.id === token.slice(5));
+    if (!user) return null;
+  } else {
+    // A Supabase session (login with a real project, API still mocked): the email picks the
+    // demo user. No signature check: this is the mock, the real API verifies the JWT.
+    const claims = jwtClaims(token);
+    if (!claims) return null;
+    user = db().users.find((u) => u.email === String(claims.email ?? "").toLowerCase());
+    // Like the database: no org_id claim (no active membership) sees nothing.
+    if (!user || !claims.org_id) return "no_membership";
+  }
+  const org = db().organizations.find((o) => o.id === user.org_id);
+  return org && user.active !== false ? { user, org } : "no_membership";
+}
+
+/** Payload of a JWT, unverified. Null if it is not one. */
+function jwtClaims(token: string): Record<string, unknown> | null {
+  const part = token.split(".")[1];
+  if (!part) return null;
+  try {
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    const claims = JSON.parse(json) as unknown;
+    return claims && typeof claims === "object" && !Array.isArray(claims) ? (claims as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 type Handler = (args: { request: Request; params: Record<string, string>; ctx: Ctx }) => Promise<Response> | Response;
@@ -64,6 +91,7 @@ const authed =
     await latency();
     const ctx = context(request);
     if (!ctx) return problem(401, "Tu sesión venció. Volvé a ingresar.", "unauthorized");
+    if (ctx === "no_membership") return problem(403, "Tu usuario no tiene una inmobiliaria asignada. Pedíselo al admin.", "no_membership");
     return fn({ request, params: params as Record<string, string>, ctx });
   };
 
@@ -192,6 +220,9 @@ function logInteraction(lead: LeadRecord, type_key: string, fields: Omit<Interac
   return row;
 }
 
+/** An active member of the organization (same rule as the leads trigger in the database). */
+const isAssignable = (org_id: string, user_id: string) => db().users.some((u) => u.id === user_id && u.org_id === org_id && u.active !== false);
+
 const includes = (hay: string | null | undefined, q: string) => (hay ?? "").toLowerCase().includes(q.toLowerCase());
 
 const validChannel = new Set(["whatsapp", "instagram", "facebook", "web", "referido", "otro"]);
@@ -229,7 +260,8 @@ export const handlers = [
     ),
   ),
 
-  http.get(`${API}/agents`, authed(({ ctx }) => HttpResponse.json(db().users.filter((u) => u.org_id === ctx.org.id).map(toAgent)))),
+  // Members who left (active: false) are not offered to assign; their old leads keep showing them.
+  http.get(`${API}/agents`, authed(({ ctx }) => HttpResponse.json(db().users.filter((u) => u.org_id === ctx.org.id && u.active !== false).map(toAgent)))),
 
   // ── clients
   http.get(
@@ -327,7 +359,7 @@ export const handlers = [
       if (!stages.some((s) => s.id === stage_id)) return problem(422, "Etapa inválida", "invalid");
       let assigned = body.assigned_agent_id ?? null;
       if (ctx.user.role === "agent") assigned = ctx.user.id;
-      else if (assigned && !db().users.some((u) => u.id === assigned && u.org_id === org)) return problem(422, "Asesor inválido", "invalid");
+      else if (assigned && !isAssignable(org, assigned)) return problem(422, "Asesor inválido", "invalid");
       const now = nowIso();
       const row: LeadRecord = { id: newId("lead"), org_id: org, client_id: body.client_id, unit_id: body.unit_id ?? null, development_id: body.development_id ?? null, channel: body.channel, operation: body.operation, stage_id, assigned_agent_id: assigned, created_via: body.created_via ?? "formulario", created_at: now, updated_at: now, last_interaction_at: null };
       db().leads.push(row);
@@ -357,7 +389,7 @@ export const handlers = [
       if (!isAdmin && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés editar los leads que tenés asignados", "forbidden");
       if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== l.assigned_agent_id) {
         if (!isAdmin) return problem(403, "Solo un admin puede reasignar leads", "forbidden");
-        if (body.assigned_agent_id && !db().users.some((u) => u.id === body.assigned_agent_id && u.org_id === org)) return problem(422, "Asesor inválido", "invalid");
+        if (body.assigned_agent_id && !isAssignable(org, body.assigned_agent_id)) return problem(422, "Asesor inválido", "invalid");
       }
       if (body.stage_id && !db().stages.some((s) => s.id === body.stage_id && s.org_id === org)) return problem(422, "Etapa inválida", "invalid");
       if (body.channel && !validChannel.has(body.channel)) return problem(422, "Canal inválido", "invalid");
