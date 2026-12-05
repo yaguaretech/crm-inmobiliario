@@ -1,9 +1,12 @@
 """Response models: the schemas of docs/api/openapi-v1.yaml (the tests validate every answer against it)."""
 
+import re
 import uuid
+from collections.abc import Callable
+from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class Branding(BaseModel):
@@ -50,3 +53,197 @@ class Me(BaseModel):
     user: MeUser
     organization: Organization
     modules: list[ActiveModule]
+
+
+# ───────── input validation ─────────
+
+
+class UserInputError(ValueError):
+    """A validation message written for the user (Spanish): the 422 handler shows it as the title."""
+
+
+# Longest text accepted per field (contract maxLength). Postgres takes any length, but an
+# unbounded phone breaks the btree index of clients_org_phone_key (program_limit_exceeded).
+MAX_NAME = 200
+MAX_PHONE = 30
+MAX_EMAIL = 254
+MAX_TEXT = 5000
+MAX_SEARCH = 200
+
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+\Z")
+
+
+def clean_text(value: str, label: str, limit: int) -> str:
+    """Stripped text, without NUL (Postgres `text` rejects it) and at most `limit` characters."""
+    value = value.strip()
+    if "\x00" in value:
+        raise UserInputError(f"{label}: tiene un carácter inválido")
+    if len(value) > limit:
+        raise UserInputError(f"{label}: hasta {limit} caracteres")
+    return value
+
+
+def _clean_name(value: str) -> str:
+    value = clean_text(value, "Nombre", MAX_NAME)
+    if not value:
+        raise UserInputError("Completá el nombre")
+    return value
+
+
+def _clean_phone(value: str) -> str:
+    value = clean_text(value, "Teléfono", MAX_PHONE)
+    if sum(ch.isdigit() for ch in value) < 6:
+        raise UserInputError("Cargá un teléfono con característica (al menos 6 dígitos)")
+    return value
+
+
+def _clean_email(value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = clean_text(value, "Email", MAX_EMAIL)
+    if not value:
+        return None
+    if not EMAIL.match(value):
+        raise UserInputError("Revisá el email")
+    return value
+
+
+def _optional_id(value: str | None) -> str | None:
+    """An id that may be blank (a form's empty select). The routes parse it: not a UUID is 404 or 422."""
+    if value is None:
+        return None
+    return value.strip() or None
+
+
+def _optional_text(label: str) -> Callable[[str | None], str | None]:
+    def clean(value: str | None) -> str | None:
+        if value is None:
+            return None
+        return clean_text(value, label, MAX_TEXT) or None
+
+    return clean
+
+
+# ───────── organization ─────────
+
+
+class Stage(BaseModel):
+    id: uuid.UUID
+    name: str
+    position: int
+    kind: Literal["open", "won", "lost"]
+
+
+Role = Literal["admin", "agent"]
+
+
+class Agent(BaseModel):
+    id: uuid.UUID
+    name: str
+    role: Role
+
+
+# ───────── clients ─────────
+
+
+class ClientInput(BaseModel):
+    name: str
+    phone: str
+    email: str | None = None
+    notes: str | None = None
+
+    _name = field_validator("name")(_clean_name)
+    _phone = field_validator("phone")(_clean_phone)
+    _email = field_validator("email")(_clean_email)
+    _notes = field_validator("notes")(_optional_text("Notas"))
+
+
+class ClientPatch(BaseModel):
+    name: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    notes: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str | None) -> str | None:
+        if value is None:
+            raise UserInputError("Completá el nombre")
+        return _clean_name(value)
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, value: str | None) -> str | None:
+        if value is None:
+            raise UserInputError("Cargá un teléfono con característica (al menos 6 dígitos)")
+        return _clean_phone(value)
+
+    _email = field_validator("email")(_clean_email)
+    _notes = field_validator("notes")(_optional_text("Notas"))
+
+
+class Client(BaseModel):
+    id: uuid.UUID
+    name: str
+    phone: str
+    email: str | None
+    notes: str | None
+    created_at: datetime
+
+
+class ClientSummary(Client):
+    lead_count: int
+    open_lead_count: int
+    last_activity_at: datetime | None
+
+
+# ───────── leads ─────────
+
+Channel = Literal["whatsapp", "instagram", "facebook", "web", "referido", "otro"]
+Operation = Literal["compra", "alquiler"]
+CreatedVia = Literal["formulario", "ia", "import"]
+
+
+class PropertyRef(BaseModel):
+    kind: Literal["unit", "development"]
+    id: uuid.UUID
+    label: str
+
+
+class LeadClient(BaseModel):
+    id: uuid.UUID
+    name: str
+    phone: str
+
+
+class Lead(BaseModel):
+    id: uuid.UUID
+    client: LeadClient
+    property: PropertyRef | None
+    channel: Channel
+    operation: Operation
+    stage_id: uuid.UUID
+    assigned_agent: Agent | None
+    created_via: CreatedVia
+    created_at: datetime
+    updated_at: datetime
+    last_interaction_at: datetime | None
+
+
+class ClientDetail(Client):
+    leads: list[Lead]
+
+
+class LeadInput(BaseModel):
+    client_id: uuid.UUID
+    unit_id: str | None = None
+    development_id: str | None = None
+    channel: Channel
+    operation: Operation
+    stage_id: str | None = None
+    assigned_agent_id: str | None = None
+    created_via: CreatedVia = "formulario"
+    note: str | None = None
+
+    _ids = field_validator("unit_id", "development_id", "stage_id", "assigned_agent_id")(_optional_id)
+    _note = field_validator("note")(_optional_text("Nota"))

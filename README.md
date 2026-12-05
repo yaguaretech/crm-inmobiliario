@@ -29,6 +29,8 @@ pnpm test           # reglas del contrato y lógica de UI
 pnpm lint && pnpm typecheck
 pnpm api:types      # regenera los tipos si cambia docs/api/openapi-v1.yaml
 ```
+CI (`.github/workflows/web.yml`) corre lint, typecheck, tests y verifica que los tipos estén al día
+con el contrato en cada PR que toca `web/` o `docs/api/`.
 En modo demo (sin Supabase) se ingresa eligiendo un usuario de prueba; con Supabase, por magic
 link (ver `supabase/README.md` → Login). Organizaciones de
 prueba: `solari` (con el módulo Aguavista) y `rioclaro` (inmobiliaria ficticia, sin módulos).

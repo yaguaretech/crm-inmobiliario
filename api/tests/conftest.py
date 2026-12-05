@@ -193,3 +193,70 @@ def mint(settings: Settings, signing_key: ec.EllipticCurvePrivateKey, schema: st
         return jwt.encode(claims, key if key is not None else signing_key, algorithm=algorithm, headers={"kid": KID})
 
     return _mint
+
+
+CRM_SEED = """
+with o as (select (select id from organizations where slug = 'alfa') as a, (select id from organizations where slug = 'beta') as b)
+insert into developments (id, org_id, name, city)
+select '10000000-0000-0000-0000-0000000000d1'::uuid, a, 'Barrio Río', 'Encarnación' from o
+union all select '10000000-0000-0000-0000-0000000000d2'::uuid, b, 'Loteo Sur', 'Posadas' from o;
+
+insert into units (id, org_id, development_id, code, title, kind, operation, city, price)
+select '20000000-0000-0000-0000-0000000000a1'::uuid, id, '10000000-0000-0000-0000-0000000000d1'::uuid, 'A-1', 'Lote 1', 'lote', 'venta', 'Encarnación', 25000
+from organizations where slug = 'alfa'
+union all select '20000000-0000-0000-0000-0000000000a2'::uuid, id, null, 'R-9', 'Casa reventa', 'casa', 'venta', 'Encarnación', 90000
+from organizations where slug = 'alfa'
+union all select '20000000-0000-0000-0000-0000000000b1'::uuid, id, '10000000-0000-0000-0000-0000000000d2'::uuid, 'B-1', 'Lote B', 'lote', 'venta', 'Posadas', 18000
+from organizations where slug = 'beta';
+
+insert into clients (id, org_id, name, phone, email)
+select '30000000-0000-0000-0000-0000000000a1'::uuid, id, 'Marcos Benítez', '+595 981 555 101', null from organizations where slug = 'alfa'
+union all select '30000000-0000-0000-0000-0000000000a2'::uuid, id, 'Lucía Paz', '+595 982 000 222', 'lucia@paz.test' from organizations where slug = 'alfa'
+union all select '30000000-0000-0000-0000-0000000000a3'::uuid, id, 'Sin Consultas', '0983 111 333', null from organizations where slug = 'alfa'
+-- Same phone as Marcos in the other organization: duplicates are per organization.
+union all select '30000000-0000-0000-0000-0000000000b1'::uuid, id, 'Marcos B.', '595981555101', null from organizations where slug = 'beta';
+
+insert into leads (id, org_id, client_id, unit_id, development_id, channel, operation, stage_id, assigned_agent_id,
+                   created_at, updated_at, last_interaction_at)
+select '40000000-0000-0000-0000-0000000000a1'::uuid, o.id, '30000000-0000-0000-0000-0000000000a1'::uuid, '20000000-0000-0000-0000-0000000000a1'::uuid, null,
+       'whatsapp', 'compra', (select id from stages where org_id = o.id and position = 1), '{AGENT_A}'::uuid,
+       now() - interval '9 days', now() - interval '2 days', now() - interval '2 days'
+from organizations o where o.slug = 'alfa'
+union all
+select '40000000-0000-0000-0000-0000000000a2'::uuid, o.id, '30000000-0000-0000-0000-0000000000a2'::uuid, null, '10000000-0000-0000-0000-0000000000d1'::uuid,
+       'web', 'compra', (select id from stages where org_id = o.id and position = 0), null,
+       now() - interval '1 day', now() - interval '1 day', null
+from organizations o where o.slug = 'alfa'
+union all
+select '40000000-0000-0000-0000-0000000000a3'::uuid, o.id, '30000000-0000-0000-0000-0000000000a1'::uuid, '20000000-0000-0000-0000-0000000000a2'::uuid, null,
+       'instagram', 'alquiler', (select id from stages where org_id = o.id and kind = 'won'), '{ADMIN_A}'::uuid,
+       now() - interval '30 days', now() - interval '20 days', now() - interval '20 days'
+from organizations o where o.slug = 'alfa'
+union all
+select '40000000-0000-0000-0000-0000000000b1'::uuid, o.id, '30000000-0000-0000-0000-0000000000b1'::uuid, null, null,
+       'web', 'compra', (select id from stages where org_id = o.id and position = 0), '{ADMIN_B}'::uuid,
+       now() - interval '3 days', now() - interval '3 days', null
+from organizations o where o.slug = 'beta';
+"""
+
+
+@pytest.fixture(scope="session")
+def crm(schema: str) -> dict[str, str]:
+    """Catalog, clients and leads in both organizations (ids below), loaded once as the table owner."""
+    with psycopg.connect(schema, autocommit=True) as conn:
+        conn.execute(CRM_SEED.format(AGENT_A=AGENT_A, ADMIN_A=ADMIN_A, ADMIN_B=ADMIN_B))
+    return {
+        "dev_a": "10000000-0000-0000-0000-0000000000d1",
+        "dev_b": "10000000-0000-0000-0000-0000000000d2",
+        "unit_a_lot": "20000000-0000-0000-0000-0000000000a1",
+        "unit_a_resale": "20000000-0000-0000-0000-0000000000a2",
+        "unit_b": "20000000-0000-0000-0000-0000000000b1",
+        "marcos": "30000000-0000-0000-0000-0000000000a1",
+        "lucia": "30000000-0000-0000-0000-0000000000a2",
+        "no_leads": "30000000-0000-0000-0000-0000000000a3",
+        "marcos_b": "30000000-0000-0000-0000-0000000000b1",
+        "lead_marcos_lot": "40000000-0000-0000-0000-0000000000a1",
+        "lead_lucia_dev": "40000000-0000-0000-0000-0000000000a2",
+        "lead_marcos_won": "40000000-0000-0000-0000-0000000000a3",
+        "lead_b": "40000000-0000-0000-0000-0000000000b1",
+    }

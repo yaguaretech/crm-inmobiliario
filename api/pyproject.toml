@@ -41,7 +41,8 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
 ignore = ["B008"]  # FastAPI dependencies are declared as defaults
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106", "S108", "S603", "S607"]
+# Tests: asserts, fixed test secrets and subprocess for the throwaway Postgres; long lines in seed SQL.
+"tests/**" = ["S101", "S105", "S106", "S108", "S603", "S607", "E501"]
 
 [tool.mypy]
 strict = true

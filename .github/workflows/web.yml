@@ -1,0 +1,33 @@
+# Front (Next.js with the mock API): lint, types, tests and the generated contract types, on every PR
+# that touches the front or the contract. On main, pages.yml runs the same checks before publishing.
+name: Front
+
+on:
+  pull_request:
+    paths: ["web/**", "docs/api/**", ".github/workflows/web.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Tipos generados al día con el contrato
+        run: pnpm api:types && git diff --exit-code -- src/lib/api/schema.d.ts
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test

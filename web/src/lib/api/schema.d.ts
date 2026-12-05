@@ -426,6 +426,7 @@ export interface components {
             name: string;
             role: components["schemas"]["Role"];
         };
+        /** @description Los textos no pueden tener el carácter NUL (422). */
         ClientInput: {
             name: string;
             /** @description Se normaliza a E.164 para detectar duplicados */
@@ -467,6 +468,7 @@ export interface components {
             /** Format: uuid */
             client_id: string;
             unit_id?: string | null;
+            /** @description Si viene con `unit_id`, tiene que ser el desarrollo de esa unidad (422) */
             development_id?: string | null;
             channel: components["schemas"]["Channel"];
             operation: components["schemas"]["Operation"];

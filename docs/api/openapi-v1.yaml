@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.2.1
+  version: 0.2.2
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -89,8 +89,8 @@ paths:
       operationId: listClients
       summary: Clientes de la organización. `q` busca por nombre, teléfono o email; `phone` busca duplicados exactos (normalizados).
       parameters:
-        - { name: q, in: query, schema: { type: string } }
-        - { name: phone, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: phone, in: query, schema: { type: string, maxLength: 30 } }
       responses:
         "200":
           description: OK
@@ -139,7 +139,7 @@ paths:
         - { name: channel, in: query, schema: { $ref: "#/components/schemas/Channel" } }
         - { name: development_id, in: query, schema: { type: string } }
         - { name: unit_id, in: query, schema: { type: string } }
-        - { name: q, in: query, schema: { type: string }, description: Nombre o teléfono del cliente }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 }, description: Nombre o teléfono del cliente }
       responses:
         "200":
           description: OK
@@ -425,20 +425,21 @@ components:
 
     ClientInput:
       type: object
+      description: "Los textos no pueden tener el carácter NUL (422)."
       required: [name, phone]
       properties:
-        name: { type: string, minLength: 1 }
-        phone: { type: string, minLength: 6, description: "Se normaliza a E.164 para detectar duplicados" }
-        email: { type: [string, "null"], format: email }
-        notes: { type: [string, "null"] }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        phone: { type: string, minLength: 6, maxLength: 30, description: "Se normaliza a E.164 para detectar duplicados" }
+        email: { type: [string, "null"], format: email, maxLength: 254 }
+        notes: { type: [string, "null"], maxLength: 5000 }
 
     ClientPatch:
       type: object
       properties:
-        name: { type: string, minLength: 1 }
-        phone: { type: string, minLength: 6 }
-        email: { type: [string, "null"], format: email }
-        notes: { type: [string, "null"] }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        phone: { type: string, minLength: 6, maxLength: 30 }
+        email: { type: [string, "null"], format: email, maxLength: 254 }
+        notes: { type: [string, "null"], maxLength: 5000 }
 
     Client:
       allOf:
@@ -482,13 +483,13 @@ components:
       properties:
         client_id: { type: string, format: uuid }
         unit_id: { type: [string, "null"] }
-        development_id: { type: [string, "null"] }
+        development_id: { type: [string, "null"], description: "Si viene con `unit_id`, tiene que ser el desarrollo de esa unidad (422)" }
         channel: { $ref: "#/components/schemas/Channel" }
         operation: { $ref: "#/components/schemas/Operation" }
         stage_id: { type: [string, "null"], description: "Si se omite, la primera etapa" }
         assigned_agent_id: { type: [string, "null"], description: "Asesor: siempre queda asignado a sí mismo" }
         created_via: { $ref: "#/components/schemas/CreatedVia" }
-        note: { type: [string, "null"], description: "Primera nota: la API la guarda como interacción `nota` en la misma transacción" }
+        note: { type: [string, "null"], maxLength: 5000, description: "Primera nota: la API la guarda como interacción `nota` en la misma transacción" }
 
     LeadPatch:
       type: object
