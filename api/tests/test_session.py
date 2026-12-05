@@ -6,6 +6,10 @@ import psycopg
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
+from crm_api.db import Database
+from crm_api.main import create_app
+from crm_api.settings import Settings
+
 from .contract import assert_problem, assert_schema
 from .helpers import ADMIN_A, ADMIN_B, AGENT_A, LEFT_A, NOBODY, Mint, auth
 
@@ -98,3 +102,20 @@ class TestNoMembership:
         assert_problem(
             client.get("/api/v1/me", headers=auth(mint(AGENT_A, overrides={"org_id": other_org}))), 403, "no_membership"
         )
+
+
+class TestIssuer:
+    def test_by_default_the_issuer_is_the_project_auth_url_with_or_without_slash(self, settings: Settings) -> None:
+        assert settings.issuer == settings.auth_url
+        assert Settings(
+            supabase_url="http://kong:8000/", database_url="x", jwt_issuer="http://127.0.0.1:54321/auth/v1/"
+        ).issuer == ("http://127.0.0.1:54321/auth/v1")
+
+    def test_a_configured_issuer_accepts_its_tokens_and_rejects_the_default_one(
+        self, settings: Settings, mint: Mint, schema: str
+    ) -> None:
+        other = settings.model_copy(update={"jwt_issuer": "http://127.0.0.1:54321/auth/v1"})
+        with TestClient(create_app(settings=other, db=Database(schema))) as c:
+            ok = mint(ADMIN_A, overrides={"iss": "http://127.0.0.1:54321/auth/v1"})
+            assert c.get("/api/v1/me", headers=auth(ok)).status_code == 200
+            assert_problem(c.get("/api/v1/me", headers=auth(mint(ADMIN_A))), 401, "unauthorized")

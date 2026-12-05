@@ -16,7 +16,7 @@ El resto del contrato llega con sus tareas; mientras tanto el front sigue con lo
 ```text
 src/crm_api/
   main.py            app, /api/v1, CORS, manejadores de errores
-  settings.py        SUPABASE_URL, DATABASE_URL, CORS_ORIGIN_REGEX (entorno o api/.env)
+  settings.py        SUPABASE_URL, DATABASE_URL, CORS_ORIGIN_REGEX, JWT_ISSUER (entorno o api/.env)
   auth.py            valida el JWT con las claves públicas del proyecto (JWKS) y arma el Caller
   db.py              member_tx / anon_tx: una transacción por pedido con el rol del usuario
   errors.py          problem+json y la tabla de errores de Postgres (abajo)
@@ -58,13 +58,36 @@ CI (`.github/workflows/api.yml`) con cada PR que toca `api/`, `supabase/` o el c
 
 ## Deploy (AWS SAM)
 
-Pendiente de correr: necesita el proyecto de Supabase en la nube y [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html).
+Necesita [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html)
+(`uv tool install aws-sam-cli`) y Docker. `--use-container` arma el paquete en la imagen de build
+de Lambda (Python 3.13 y dependencias compiladas para su Linux), sin depender del Python local.
 
 ```bash
 cd api
 uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt
-sam build
-sam deploy --guided            # SupabaseUrl, DatabaseUrl (pooler, puerto 6543) y región
+sam build --use-container
+```
+
+### Probar la Lambda en local
+
+Con el Supabase local corriendo, la Lambda se suma a su red de Docker (`127.0.0.1` dentro del
+contenedor no es tu máquina). `JwtIssuer` hace falta porque la API llega a Auth por el nombre
+del contenedor, pero los tokens dicen que los emitió `127.0.0.1:54321`:
+
+```bash
+sam local start-api --port 3001 --docker-network supabase_network_crm-inmobiliario \
+  --parameter-overrides "SupabaseUrl=http://supabase_kong_crm-inmobiliario:8000 \
+    JwtIssuer=http://127.0.0.1:54321/auth/v1 \
+    DatabaseUrl=postgresql://postgres:postgres@supabase_db_crm-inmobiliario:5432/postgres"
+# http://127.0.0.1:3001/health y /api/v1/me con un token del Supabase local
+```
+
+### Subir a AWS
+
+Pendiente: necesita el proyecto de Supabase en la nube.
+
+```bash
+sam deploy --guided            # SupabaseUrl, DatabaseUrl (pooler, puerto 6543), región; JwtIssuer vacío
 ```
 
 La salida `ApiUrl` + `/api/v1` es el `NEXT_PUBLIC_API_URL` del front.

@@ -24,7 +24,7 @@ class JwksVerifier:
     """Checks signature, issuer, audience and expiry against the project's published public keys."""
 
     def __init__(self, settings: Settings):
-        self._issuer = settings.auth_url
+        self._issuer = settings.issuer
         self._audience = settings.jwt_audience
         self._keys = jwt.PyJWKClient(settings.jwks_url, cache_keys=True, lifespan=3600, timeout=5)
 

@@ -14,6 +14,10 @@ Parameters:
   CorsOriginRegex:
     Type: String
     Default: "^https://[a-z0-9-]+\\.yaguaretech\\.net$"
+  JwtIssuer:
+    Type: String
+    Default: ""
+    Description: Leave empty in AWS (the issuer is SupabaseUrl/auth/v1); set only for the local emulator
 
 Resources:
   HttpApi:
@@ -36,6 +40,7 @@ Resources:
           SUPABASE_URL: !Ref SupabaseUrl
           DATABASE_URL: !Ref DatabaseUrl
           CORS_ORIGIN_REGEX: !Ref CorsOriginRegex
+          JWT_ISSUER: !Ref JwtIssuer
       Events:
         Proxy:
           Type: HttpApi

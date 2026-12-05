@@ -15,11 +15,18 @@ class Settings(BaseSettings):
     # Front origins allowed to call the API: every organization's subdomain and local dev.
     cors_origin_regex: str = r"^https://[a-z0-9-]+\.yaguaretech\.net$|^http://localhost:3000$"
     jwt_audience: str = "authenticated"
+    # Only when the API reaches Supabase by another name than the one in the tokens' `iss`
+    # (e.g. the Lambda emulator inside Docker). Empty: <SUPABASE_URL>/auth/v1.
+    jwt_issuer: str = ""
 
     @property
     def auth_url(self) -> str:
         # The URL may come with or without a trailing slash.
         return self.supabase_url.rstrip("/") + "/auth/v1"
+
+    @property
+    def issuer(self) -> str:
+        return self.jwt_issuer.rstrip("/") or self.auth_url
 
     @property
     def jwks_url(self) -> str:
