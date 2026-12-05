@@ -340,7 +340,7 @@ export interface components {
             /** @description Mensaje para mostrar al usuario */
             title: string;
             status: number;
-            /** @description Código estable: unauthorized, forbidden, not_found, invalid, duplicate_phone */
+            /** @description Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone */
             code?: string;
             detail?: string;
         };
@@ -653,6 +653,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Sesión válida pero sin membresía activa en ninguna organización (`code = no_membership`) */
+        NoMembership: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description No existe en esta organización (o el módulo no está activo) */
         NotFound: {
             headers: {
@@ -721,6 +730,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["NoMembership"];
         };
     };
     listStages: {

@@ -11,8 +11,8 @@ import type { paths } from "./schema";
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 
 const auth: Middleware = {
-  onRequest({ request }) {
-    const token = getAccessToken();
+  async onRequest({ request }) {
+    const token = await getAccessToken();
     if (token) request.headers.set("Authorization", `Bearer ${token}`);
     return request;
   },

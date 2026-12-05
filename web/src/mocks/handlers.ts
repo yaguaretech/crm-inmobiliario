@@ -45,14 +45,41 @@ const notFound = () => problem(404, "No lo encontramos", "not_found");
 
 type Ctx = { user: UserRecord; org: OrgRecord };
 
-/** What the FastAPI dependency will do with the JWT claims. */
-function context(request: Request): Ctx | null {
+/**
+ * What the FastAPI dependency will do with the JWT claims: no valid token is 401; a valid
+ * token without an active membership (left the agency, or Yaguaretech staff) is 403.
+ */
+function context(request: Request): Ctx | "no_membership" | null {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.replace(/^Bearer\s+/i, "");
-  if (!token.startsWith("demo:")) return null;
-  const user = db().users.find((u) => u.id === token.slice(5));
-  const org = user && db().organizations.find((o) => o.id === user.org_id);
-  return user && org ? { user, org } : null;
+  let user: UserRecord | undefined;
+  if (token.startsWith("demo:")) {
+    user = db().users.find((u) => u.id === token.slice(5));
+    if (!user) return null;
+  } else {
+    // A Supabase session (login with a real project, API still mocked): the email picks the
+    // demo user. No signature check: this is the mock, the real API verifies the JWT.
+    const claims = jwtClaims(token);
+    if (!claims) return null;
+    user = db().users.find((u) => u.email === String(claims.email ?? "").toLowerCase());
+    // Like the database: no org_id claim (no active membership) sees nothing.
+    if (!user || !claims.org_id) return "no_membership";
+  }
+  const org = db().organizations.find((o) => o.id === user.org_id);
+  return org && user.active !== false ? { user, org } : "no_membership";
+}
+
+/** Payload of a JWT, unverified. Null if it is not one. */
+function jwtClaims(token: string): Record<string, unknown> | null {
+  const part = token.split(".")[1];
+  if (!part) return null;
+  try {
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    const claims = JSON.parse(json) as unknown;
+    return claims && typeof claims === "object" && !Array.isArray(claims) ? (claims as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 type Handler = (args: { request: Request; params: Record<string, string>; ctx: Ctx }) => Promise<Response> | Response;
@@ -64,6 +91,7 @@ const authed =
     await latency();
     const ctx = context(request);
     if (!ctx) return problem(401, "Tu sesión venció. Volvé a ingresar.", "unauthorized");
+    if (ctx === "no_membership") return problem(403, "Tu usuario no tiene una inmobiliaria asignada. Pedíselo al admin.", "no_membership");
     return fn({ request, params: params as Record<string, string>, ctx });
   };
 

@@ -1,16 +1,21 @@
+import { DEMO_AUTH, supabase } from "./supabase";
+
 /**
- * Session storage for the access token.
+ * Where the access token comes from.
  *
- * Today (no Supabase project yet) the token is a demo token, `demo:<user_id>`, that the
- * mock API reads the same way the real API will read the Supabase JWT: the organization
- * and role come from the token, never from the request.
- * When Supabase is set up, `getAccessToken` reads `supabase.auth.getSession()` instead and
- * the magic link replaces the demo user picker (see the adapter notes in lib/auth/index.ts).
+ * - Demo mode (no Supabase project): a demo token, `demo:<user_id>`, kept in localStorage.
+ *   The mock API reads it the way the real API reads the Supabase JWT: the organization and
+ *   role come from the token, never from the request.
+ * - With Supabase: the session's JWT. supabase-js keeps it and refreshes it before it expires.
  */
 const KEY = "crm-session-token";
 
-export function getAccessToken(): string | null {
+export async function getAccessToken(): Promise<string | null> {
   if (typeof window === "undefined") return null;
+  if (!DEMO_AUTH) {
+    const { data } = await supabase().auth.getSession();
+    return data.session?.access_token ?? null;
+  }
   try {
     return localStorage.getItem(KEY);
   } catch {
@@ -18,11 +23,16 @@ export function getAccessToken(): string | null {
   }
 }
 
-export function setAccessToken(token: string) {
-  localStorage.setItem(KEY, token);
+export function setDemoToken(userId: string) {
+  localStorage.setItem(KEY, demoToken(userId));
 }
 
-export function clearAccessToken() {
+export async function clearSession() {
+  if (!DEMO_AUTH) {
+    // Local scope: ends this browser's session even if the network call fails.
+    await supabase().auth.signOut({ scope: "local" });
+    return;
+  }
   localStorage.removeItem(KEY);
 }
 

@@ -43,6 +43,57 @@ enabled = true
 uri = "pg-functions://postgres/public/custom_access_token_hook"
 ```
 
+## Login (magic link)
+
+Solo entran usuarios invitados: el registro está cerrado y el front pide el link con
+`shouldCreateUser: false`, así que un email que no es usuario recibe «no tiene acceso» y no
+se crea una cuenta suelta. Los usuarios los crea el alta (invitación + `app.add_member`).
+Un usuario sin membresía activa (dado de baja, o superadmin de Yaguaretech) entra pero la API
+le responde 403 `no_membership` y el front le muestra «no tiene una inmobiliaria asignada».
+
+El link vuelve a `/auth/callback` con la sesión en el fragmento de la URL (flujo implícito):
+funciona aunque el asesor abra el mail en otro dispositivo que el que lo pidió.
+
+### En local
+
+Necesita Docker y la [CLI de Supabase](https://supabase.com/docs/guides/local-development/cli/getting-started).
+`config.toml` ya trae el hook, el registro cerrado y las URLs de vuelta.
+
+```bash
+supabase start            # aplica las migraciones; muestra API URL y anon key
+supabase status           # para verlos de nuevo
+```
+
+1. Organización y usuario de prueba: en Studio (http://localhost:54323), Authentication →
+   Add user con un email de la demo (p. ej. `carlos@solari.demo`), y en el SQL Editor:
+   ```sql
+   select app.create_organization('solari', 'Solari Bienes Raíces', '{"display_name": "Solari", "primary": "#FFD500", "primary_ink": "#000000"}');
+   select app.add_member((select id from organizations where slug = 'solari'),
+                         (select id from auth.users where email = 'carlos@solari.demo'),
+                         'agent', 'Carlos Ríos', 'carlos@solari.demo');
+   ```
+2. En `web/.env.local`: `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321` y
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key>`, y `pnpm dev`.
+3. En http://localhost:3000/ingresar?org=solari pedir el link; llega a Mailpit
+   (http://localhost:54324). Al abrirlo entra a la app.
+
+Mientras la API no exista, los datos siguen saliendo de los mocks: con un JWT de Supabase el
+mock toma el usuario de prueba con el mismo email (por eso conviene usar los emails de la demo)
+y responde 403 `no_membership` si el token no trae `org_id`.
+
+### Proyecto en la nube (una vez)
+
+1. Crear el proyecto con la cuenta de Yaguaretech (plan Free, región São Paulo). Guardar la
+   contraseña de la base, la URL, la anon key y la service role key fuera del repo.
+2. Aplicar las migraciones: `supabase link --project-ref <ref>` y `supabase db push`.
+3. Authentication → Sign In / Providers: Email activo, **Allow new users to sign up apagado**,
+   confirmación de email apagada, vencimiento del OTP en 3600 s.
+4. Authentication → Hooks → Custom Access Token → `public.custom_access_token_hook`.
+5. Authentication → URL Configuration: Site URL `https://solari.yaguaretech.net`; Redirect URLs
+   `https://*.yaguaretech.net/auth/callback` y `http://localhost:3000/auth/callback`.
+6. En Amplify (y en `web/.env.local` para probar): `NEXT_PUBLIC_SUPABASE_URL` y
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY`. La service role key nunca va al front.
+
 ## Alta de una inmobiliaria (sin deploy)
 
 ```sql

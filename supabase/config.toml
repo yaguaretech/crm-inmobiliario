@@ -1,0 +1,32 @@
+# Local Supabase stack (`supabase start`): Postgres, Auth and a test mailbox in Docker.
+# The cloud project does not read this file: its settings are listed in supabase/README.md.
+# Keys not set here take the CLI defaults (API on :54321, DB on :54322, Mailpit on :54324).
+project_id = "crm-inmobiliario"
+
+[db]
+# Same major version as new Supabase projects. CI also runs the RLS tests on 15.
+major_version = 17
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+# Where the magic link may come back to: dev server and a local static build.
+additional_redirect_urls = [
+  "http://localhost:3000/auth/callback",
+  "http://localhost:3000/crm-inmobiliario/auth/callback/",
+]
+jwt_expiry = 3600
+# Closed sign-ups: users are created by the onboarding (invite + app.add_member), never by
+# asking for a link. The front also sends shouldCreateUser: false.
+enable_signup = false
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false
+# The link lasts one hour (the login screen says so).
+otp_expiry = 3600
+
+# Adds org_id and org_role to the JWT (supabase/migrations/20261202000100_tenancy.sql).
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/custom_access_token_hook"

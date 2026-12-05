@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { ClientSummary, Lead, Me, Stage } from "@/lib/api/types";
-import { call } from "@/test/server";
+import { db } from "@/mocks/db";
+import { call, callWithToken, fakeJwt } from "@/test/server";
 
 /**
  * Executable spec of the API rules (multi-tenant, modules, permissions).
@@ -26,6 +27,32 @@ describe("sesión", () => {
     const rc = await call<Me>(RC_ADMIN, "GET", "/me");
     expect(rc.data.organization.slug).toBe("rioclaro");
     expect(rc.data.modules).toEqual([]);
+  });
+
+  it("un usuario dado de baja tiene sesión válida pero responde 403 no_membership, no 401", async () => {
+    db().users.find((u) => u.id === SOLARI_AGENT)!.active = false;
+    for (const path of ["/me", "/leads", "/modules/aguavista/plan"]) {
+      const r = await call<{ code: string }>(SOLARI_AGENT, "GET", path);
+      expect(r.status).toBe(403);
+      expect(r.data.code).toBe("no_membership");
+    }
+    expect((await call(SOLARI_ADMIN, "GET", "/me")).status).toBe(200);
+  });
+
+  it("con login de Supabase y la API simulada, el email del token elige el usuario de prueba", async () => {
+    const claims = { sub: "6f0c…", role: "authenticated", email: "Carlos@solari.demo", org_id: "uuid-de-la-org", org_role: "agent" };
+    const me = await callWithToken<Me>(fakeJwt(claims), "GET", "/me");
+    expect(me.status).toBe(200);
+    expect(me.data.user.id).toBe(SOLARI_AGENT);
+
+    // The hook leaves org_id out when there is no active membership.
+    const { org_id: _o, org_role: _r, ...noOrg } = claims;
+    const r = await callWithToken<{ code: string }>(fakeJwt(noOrg), "GET", "/me");
+    expect(r.status).toBe(403);
+    expect(r.data.code).toBe("no_membership");
+    expect((await callWithToken(fakeJwt({ ...claims, email: "nadie@otra.com" }), "GET", "/me")).status).toBe(403);
+    expect((await callWithToken("no-es-un-jwt", "GET", "/me")).status).toBe(401);
+    expect((await callWithToken("a.%%%.b", "GET", "/me")).status).toBe(401);
   });
 
   it("la marca pública se pide por slug, sin sesión", async () => {
