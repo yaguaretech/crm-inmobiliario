@@ -128,12 +128,15 @@ El service role queda para el alta de organizaciones y tareas internas.
 | `23503` (referencia a otra organización, o asesor dado de baja) | 422 `invalid` o 404, según el campo |
 | `23514` (validación de `details`, fecha futura, etc.) | 422 `invalid` |
 | `P0002` en funciones de módulo | 404 `not_found` |
-| Sin conexión a la base o al JWKS | 503 `unavailable` (no 401: no es culpa del usuario) |
+| Sin conexión a la base o al JWKS, o `57014`/`55P03` (consulta de más de 4 s o lock de más de 3 s) | 503 `unavailable` (no 401: no es culpa del usuario) |
 | Cualquier otro | 500 `internal`, el detalle solo en el log |
 
 El título muestra el mensaje de la base solo cuando viene de un `RAISE` de nuestras funciones
 (están escritos en español para eso); los de constraints y RLS nombran tablas, así que llevan
 un título genérico (`errors.py`).
+
+Cada transacción fija `statement_timeout` y `lock_timeout` (`db.py`): los límites que Supabase pone a
+`authenticated` y `anon` solo se aplican cuando esos roles hacen login, no con `SET ROLE`.
 
 ## Para conectar el front
 Definir `NEXT_PUBLIC_API_URL` (p. ej. `https://api.yaguaretech.net/api/v1`) en Amplify;

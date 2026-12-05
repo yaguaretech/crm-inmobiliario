@@ -9,7 +9,7 @@ error. Mapping (api/README.md):
 | 42501 (RLS or a trigger) | 403 forbidden |
 | 23503, 23514 | 422 invalid |
 | P0002 | 404 not_found |
-| connection errors | 503 unavailable |
+| connection errors, 57014 / 55P03 (statement or lock timeout) | 503 unavailable |
 | anything else | 500, details only in the log |
 
 A message reaches the user only when it comes from a RAISE of our own functions (they are
@@ -117,6 +117,9 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(psycopg.Error)
     async def _database(request: Request, e: psycopg.Error) -> JSONResponse:
+        if e.sqlstate in ("57014", "55P03"):
+            log.warning("statement or lock timeout (%s) on %s %s", e.sqlstate, request.method, request.url.path)
+            return problem_response(unavailable())
         if isinstance(e, psycopg.OperationalError):
             log.exception("database unavailable on %s %s", request.method, request.url.path)
             return problem_response(unavailable())

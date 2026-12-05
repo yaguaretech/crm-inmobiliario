@@ -22,6 +22,14 @@ from .errors import no_membership
 
 Conn = Connection[DictRow]
 
+# Time budget of a request, below the Lambda timeout (template.yaml, 15 s):
+# 5 s fetching the JWKS (auth.py) + 3 s waiting for a connection + 4 s per statement.
+POOL_WAIT_S = 3
+# Set per transaction: Supabase's own limits on `authenticated`/`anon` (8 s / 3 s) apply only
+# when those roles log in, not after SET ROLE, so without these a query would have no limit.
+STATEMENT_TIMEOUT = "4s"
+LOCK_TIMEOUT = "3s"
+
 
 class Database:
     def __init__(self, url: str, max_size: int = 4):
@@ -43,8 +51,7 @@ class Database:
                 max_size=self._max_size,
                 kwargs=kwargs,
                 check=ConnectionPool.check_connection,
-                # With the 5 s of the JWKS fetch, still under the Lambda timeout (template.yaml).
-                timeout=5,
+                timeout=POOL_WAIT_S,
                 open=True,
             )
         return self._pool
@@ -62,6 +69,7 @@ class Database:
             raise no_membership()
         with self.pool().connection() as conn, conn.transaction():
             conn.execute("set local role authenticated")
+            _set_limits(conn)
             conn.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(caller.claims),))
             row = conn.execute("select app.org_id() as org_id").fetchone()
             if row is None or row["org_id"] is None:
@@ -73,4 +81,12 @@ class Database:
         """A transaction without a session (public routes such as the login brand)."""
         with self.pool().connection() as conn, conn.transaction():
             conn.execute("set local role anon")
+            _set_limits(conn)
             yield conn
+
+
+def _set_limits(conn: Conn) -> None:
+    conn.execute(
+        "select set_config('statement_timeout', %s, true), set_config('lock_timeout', %s, true)",
+        (STATEMENT_TIMEOUT, LOCK_TIMEOUT),
+    )

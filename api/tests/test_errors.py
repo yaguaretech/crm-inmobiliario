@@ -4,6 +4,7 @@ internals, and a failure at commit time reaching the client.
 The routes under /api/v1/_test exist only in this test app: each one runs, as a member, the
 kind of statement that produces the error."""
 
+import time
 import uuid
 from collections.abc import Iterator
 
@@ -35,6 +36,8 @@ STATEMENTS = {
     "missing_lot": "select public.aguavista_set_lot_status(gen_random_uuid(), 'vendido')",
     "unmapped": "select 1 / 0",
     "deferred": "insert into public.t_deferred (x) values (1), (1)",
+    "slow": "select pg_sleep(60)",
+    "locked": "update public.t_deferred set x = x",
 }
 
 
@@ -69,7 +72,7 @@ def client(settings: Settings, schema: str) -> Iterator[TestClient]:
     with psycopg.connect(schema, autocommit=True) as conn:
         # A deferred constraint fails at COMMIT, after the route's statements ran fine.
         conn.execute("create table if not exists public.t_deferred (x int unique deferrable initially deferred)")
-        conn.execute("grant insert, select on public.t_deferred to authenticated")
+        conn.execute("grant insert, select, update on public.t_deferred to authenticated")
         row = conn.execute("select id from public.organizations where slug = 'beta'").fetchone()
     assert row is not None
     app = create_app(settings=settings, db=Database(settings.database_url))
@@ -122,6 +125,35 @@ class TestDatabaseErrors:
         assert r.status_code >= 400, r.text
         with psycopg.connect(schema) as conn:
             assert conn.execute("select count(*) from public.t_deferred").fetchone() == (0,)
+
+
+class TestTimeLimits:
+    """Supabase limits `authenticated`/`anon` per role, but SET ROLE skips role settings: the API sets its own."""
+
+    def test_every_transaction_has_statement_and_lock_limits(self, settings: Settings, schema: str) -> None:
+        db = Database(schema)
+        try:
+            with db.anon_tx() as conn:
+                row = conn.execute(
+                    "select current_setting('statement_timeout') as s, current_setting('lock_timeout') as l"
+                ).fetchone()
+        finally:
+            db.close()
+        assert row == {"s": "4s", "l": "3s"}
+
+    def test_a_slow_statement_is_cut_with_503_not_left_running(self, client: TestClient, mint: Mint) -> None:
+        started = time.monotonic()
+        assert_problem(_sql(client, mint(ADMIN_A), "slow"), 503, "unavailable")
+        assert time.monotonic() - started < 30  # pg_sleep(60) was cancelled
+
+    def test_waiting_on_a_lock_is_cut_with_503(self, client: TestClient, mint: Mint, schema: str) -> None:
+        with psycopg.connect(schema) as holder:
+            holder.execute("insert into public.t_deferred (x) values (42)")
+            holder.execute("lock table public.t_deferred in exclusive mode")
+            started = time.monotonic()
+            assert_problem(_sql(client, mint(ADMIN_A), "locked"), 503, "unavailable")
+            assert time.monotonic() - started < 30
+            holder.rollback()
 
 
 class TestOtherErrors:
