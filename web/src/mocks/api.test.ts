@@ -208,6 +208,16 @@ describe("permisos sobre leads", () => {
     const client = (await call<ClientSummary[]>(SOLARI_ADMIN, "GET", "/clients")).data[0];
     const created = await call<Lead>(SOLARI_ADMIN, "POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", unit_id: "", stage_id: "", assigned_agent_id: "" });
     expect([created.status, created.data.property, created.data.assigned_agent, created.data.stage_id]).toEqual([201, null, null, "org-solari:st-new"]);
+
+    // An id that is not text is 422 with the API's generic title, not a crash.
+    for (const [method, path, body] of [
+      ["PATCH", `/leads/${mine.id}`, { unit_id: 5 }],
+      ["PATCH", `/leads/${mine.id}`, { assigned_agent_id: { id: "x" } }],
+      ["POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", development_id: 7 }],
+    ] as const) {
+      const bad = await call<{ title: string; code: string }>(SOLARI_ADMIN, method, path, body);
+      expect([bad.status, bad.data.code, bad.data.title]).toEqual([422, "invalid", "Revisá los datos enviados"]);
+    }
   });
 
   it("a alguien dado de baja no se le asignan leads nuevos, pero conserva los que tenía", async () => {
@@ -287,6 +297,20 @@ describe("validación de textos y del inmueble", () => {
       const r = await call<ClientSummary[]>(SOLARI_AGENT, "GET", `/clients?phone=${phone}`);
       expect([r.status, r.data]).toEqual([200, []]);
     }
+  });
+
+  it("un texto que no es texto da 422 con el título genérico, no rompe", async () => {
+    const client = (await call<{ id: string }>(SOLARI_ADMIN, "POST", "/clients", { name: "Tipos", phone: "+595 974 000 008" })).data;
+    for (const [method, path, body] of [
+      ["POST", "/clients", { name: 5, phone: "+595 974 000 009" }],
+      ["POST", "/clients", { name: "Ana", phone: 595974000010 }],
+      ["PATCH", `/clients/${client.id}`, { notes: 3 }],
+    ] as const) {
+      const bad = await call<{ title: string; code: string }>(SOLARI_ADMIN, method, path, body);
+      expect([bad.status, bad.data.code, bad.data.title]).toEqual([422, "invalid", "Revisá los datos enviados"]);
+    }
+    const noName = await call<{ title: string }>(SOLARI_ADMIN, "PATCH", `/clients/${client.id}`, { name: null });
+    expect([noName.status, noName.data.title]).toEqual([422, "Completá el nombre"]);
   });
 
   it("una unidad y un desarrollo juntos tienen que coincidir", async () => {
