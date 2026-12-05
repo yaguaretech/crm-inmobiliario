@@ -1,6 +1,18 @@
 from functools import lru_cache
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
+from pydantic import ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _split(value: str) -> SplitResult:
+    """urlsplit, but its own errors (e.g. brackets left around a password) quote part of the URL: replace them."""
+    try:
+        parts = urlsplit(value)
+        _ = parts.port  # raises on a non-numeric port, also quoting the URL
+    except ValueError:
+        raise ValueError("is not a valid URL (brackets or characters that need escaping?)") from None
+    return parts
 
 
 class Settings(BaseSettings):
@@ -21,6 +33,26 @@ class Settings(BaseSettings):
     # Interactive docs and the generated OpenAPI under /api/v1. Off in AWS; on for local development.
     expose_docs: bool = False
 
+    @field_validator("database_url")
+    @classmethod
+    def _postgres_url(cls, value: str) -> str:
+        value = value.strip()
+        parts = _split(value)
+        # libpq also takes the host as a parameter (`?host=/path/to/socket`).
+        has_host = bool(parts.hostname) or bool(parse_qs(parts.query).get("host"))
+        if parts.scheme not in ("postgresql", "postgres") or not has_host:
+            raise ValueError("has to be a Postgres URL: postgresql://user:password@host:port/database")
+        return value
+
+    @field_validator("supabase_url")
+    @classmethod
+    def _http_url(cls, value: str) -> str:
+        value = value.strip()
+        parts = _split(value)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("has to be the project URL: https://<ref>.supabase.co")
+        return value
+
     @property
     def auth_url(self) -> str:
         # The URL may come with or without a trailing slash.
@@ -35,6 +67,15 @@ class Settings(BaseSettings):
         return self.auth_url + "/.well-known/jwks.json"
 
 
+class ConfigurationError(RuntimeError):
+    """Invalid or missing settings. Names the variables, never their values (the database URL has a password)."""
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()  # type: ignore[call-arg]  # required fields come from the environment
+    try:
+        return Settings()  # type: ignore[call-arg]  # required fields come from the environment
+    except ValidationError as e:
+        problems = "; ".join(f"{str(err['loc'][0]).upper()}: {err['msg']}" for err in e.errors(include_input=False))
+        # `from None`: the original error carries the input values.
+        raise ConfigurationError(f"Invalid configuration: {problems}") from None

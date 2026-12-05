@@ -7,10 +7,14 @@ Parameters:
   SupabaseUrl:
     Type: String
     Description: Supabase project URL (https://<ref>.supabase.co)
-  DatabaseUrl:
+  DatabaseUrlSecret:
     Type: String
-    NoEcho: true
-    Description: Postgres through the Supabase pooler in transaction mode (port 6543)
+    Default: crm-inmobiliario/database-url
+    Description: Secrets Manager secret holding the Postgres URL (Supabase pooler, transaction mode, port 6543)
+  DatabaseUrlVersion:
+    Type: String
+    Default: "1"
+    Description: Change it to apply a new value of the secret (CloudFormation does not notice a secret change by itself)
   CorsOriginRegex:
     Type: String
     Default: "^https://[a-z0-9-]+\\.yaguaretech\\.net$"
@@ -39,7 +43,9 @@ Resources:
       Environment:
         Variables:
           SUPABASE_URL: !Ref SupabaseUrl
-          DATABASE_URL: !Ref DatabaseUrl
+          # Resolved by CloudFormation at deploy time from Secrets Manager: no prompt, no password on disk.
+          DATABASE_URL: !Sub "{{resolve:secretsmanager:${DatabaseUrlSecret}}}"
+          DATABASE_URL_VERSION: !Ref DatabaseUrlVersion
           CORS_ORIGIN_REGEX: !Ref CorsOriginRegex
           JWT_ISSUER: !Ref JwtIssuer
       Events:

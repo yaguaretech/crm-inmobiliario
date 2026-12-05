@@ -108,7 +108,9 @@ class TestIssuer:
     def test_by_default_the_issuer_is_the_project_auth_url_with_or_without_slash(self, settings: Settings) -> None:
         assert settings.issuer == settings.auth_url
         assert Settings(
-            supabase_url="http://kong:8000/", database_url="x", jwt_issuer="http://127.0.0.1:54321/auth/v1/"
+            supabase_url="http://kong:8000/",
+            database_url="postgresql://u@h/db",
+            jwt_issuer="http://127.0.0.1:54321/auth/v1/",
         ).issuer == ("http://127.0.0.1:54321/auth/v1")
 
     def test_a_configured_issuer_accepts_its_tokens_and_rejects_the_default_one(

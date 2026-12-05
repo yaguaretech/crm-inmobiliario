@@ -71,24 +71,49 @@ sam build --use-container
 ### Probar la Lambda en local
 
 Con el Supabase local corriendo, la Lambda se suma a su red de Docker (`127.0.0.1` dentro del
-contenedor no es tu máquina). `JwtIssuer` hace falta porque la API llega a Auth por el nombre
-del contenedor, pero los tokens dicen que los emitió `127.0.0.1:54321`:
+contenedor no es tu máquina). `sam local` no resuelve el secreto de Secrets Manager, así que la URL
+de la base va en un archivo de variables (fuera del repo); `JwtIssuer` hace falta porque la API
+llega a Auth por el nombre del contenedor, pero los tokens dicen que los emitió `127.0.0.1:54321`:
 
 ```bash
-sam local start-api --port 3001 --docker-network supabase_network_crm-inmobiliario \
-  --parameter-overrides "SupabaseUrl=http://supabase_kong_crm-inmobiliario:8000 \
-    JwtIssuer=http://127.0.0.1:54321/auth/v1 \
-    DatabaseUrl=postgresql://postgres:postgres@supabase_db_crm-inmobiliario:5432/postgres"
+cat > /tmp/sam-env.json <<'JSON'
+{"ApiFunction": {"DATABASE_URL": "postgresql://postgres:postgres@supabase_db_crm-inmobiliario:5432/postgres"}}
+JSON
+sam local start-api --port 3001 --docker-network supabase_network_crm-inmobiliario --env-vars /tmp/sam-env.json \
+  --parameter-overrides "SupabaseUrl=http://supabase_kong_crm-inmobiliario:8000 JwtIssuer=http://127.0.0.1:54321/auth/v1"
 # http://127.0.0.1:3001/health y /api/v1/me con un token del Supabase local
 ```
 
 ### Subir a AWS
 
-Pendiente: necesita el proyecto de Supabase en la nube.
+La Lambda va en la misma región que el proyecto de Supabase (`sa-east-1`, São Paulo): cada pedido
+hace varias consultas, y con la base en otra región cada una cruza el continente.
+
+**Una vez:** guardar la URL de la base en Secrets Manager. Es la del **Transaction pooler** (panel de
+Supabase → Connect; usuario `postgres.<ref>`, host `…pooler.supabase.com`, puerto 6543), no la
+conexión directa, que en el plan gratuito es solo IPv6 y Lambda sale por IPv4. `read -s` no la
+muestra ni la deja en el historial:
 
 ```bash
-sam deploy --guided            # SupabaseUrl, DatabaseUrl (pooler, puerto 6543), región; JwtIssuer vacío
+read -s "URL?URL del pooler: " && aws secretsmanager create-secret --name crm-inmobiliario/database-url \
+  --secret-string "$URL" --profile yaguaretech --region sa-east-1; unset URL
 ```
+
+**Cada deploy:**
+
+```bash
+uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt
+sam build --use-container
+sam deploy --profile yaguaretech     # la primera vez: --guided (stack crm-inmobiliario-api, región sa-east-1)
+```
+
+CloudFormation lee el secreto en cada deploy (`DATABASE_URL` en `template.yaml`); nada de la
+contraseña queda en `samconfig.toml` ni en el repo. Si cambiás el secreto (otra contraseña),
+CloudFormation no lo nota solo: deployá con `--parameter-overrides DatabaseUrlVersion=<otro valor>`.
+
+Una variable mal cargada (`DATABASE_URL` que no es una URL de Postgres, `SUPABASE_URL` sin
+`https://`) hace fallar la Lambda al arrancar con `Invalid configuration: <VARIABLE>: …`, visible en
+los logs de CloudWatch, sin mostrar el valor.
 
 La salida `ApiUrl` + `/api/v1` es el `NEXT_PUBLIC_API_URL` del front.
 
