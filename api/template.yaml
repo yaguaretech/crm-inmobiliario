@@ -17,7 +17,9 @@ Parameters:
     Description: Change it to apply a new value of the secret (CloudFormation does not notice a secret change by itself)
   CorsOriginRegex:
     Type: String
-    Default: "^https://[a-z0-9-]+\\.yaguaretech\\.net$"
+    # Exact hosts, one per organization (yaguaretech.net also hosts other sites). The onboarding of a
+    # new agency adds its host here, e.g. ^https://(solari|otra)\.yaguaretech\.net$, and redeploys.
+    Default: "^https://solari\\.yaguaretech\\.net$"
   JwtIssuer:
     Type: String
     Default: ""

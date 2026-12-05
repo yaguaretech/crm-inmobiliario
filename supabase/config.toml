@@ -27,7 +27,47 @@ enable_confirmations = false
 # The link lasts one hour (the login screen says so).
 otp_expiry = 3600
 
+# Auth emails in Spanish, neutral (one template for every organization: no client brand).
+[auth.email.template.magic_link]
+subject = "Tu enlace para entrar"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.invite]
+subject = "Te dieron acceso al sistema de tu inmobiliaria"
+content_path = "./supabase/templates/invite.html"
+
 # Adds org_id and org_role to the JWT (supabase/migrations/20261202000100_tenancy.sql).
 [auth.hook.custom_access_token]
 enabled = true
 uri = "pg-functions://postgres/public/custom_access_token_hook"
+
+# ───────── production: the cloud project ─────────
+# `supabase config push` sends these on top of the base config above (only the declared keys).
+[remotes.production]
+project_id = "jwijjmlnwleqawuiqasm"
+
+[remotes.production.api]
+# Data API (PostgREST) off: the front reads data through the FastAPI API; Auth and Storage have their own services.
+enabled = false
+
+[remotes.production.auth]
+site_url = "https://solari.yaguaretech.net"
+# Exact URLs, one per organization: yaguaretech.net also hosts other sites (landing, other projects,
+# email tracking), and a magic link hands its tokens to whichever host it returns to. The onboarding
+# of a new agency adds its line here and runs supabase/push-config.sh (no deploy).
+additional_redirect_urls = [
+  "https://solari.yaguaretech.net/auth/callback",
+  "http://localhost:3000/auth/callback",
+]
+
+# Auth emails through Amazon SES (sa-east-1, domain yaguaretech.net already verified with DKIM).
+# Credentials: Secrets Manager `crm-inmobiliario/ses-smtp` (IAM user crm-inmobiliario-ses-smtp, allowed to
+# send only as noreply@yaguaretech.net); see supabase/README.md for the push command that loads them.
+[remotes.production.auth.email.smtp]
+enabled = true
+host = "email-smtp.sa-east-1.amazonaws.com"
+port = 587
+user = "env(SUPABASE_SMTP_USER)"
+pass = "env(SUPABASE_SMTP_PASS)"
+admin_email = "noreply@yaguaretech.net"
+sender_name = "Gestión inmobiliaria"

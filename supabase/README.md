@@ -84,18 +84,50 @@ Mientras la API no exista, los datos siguen saliendo de los mocks: con un JWT de
 mock toma el usuario de prueba con el mismo email (por eso conviene usar los emails de la demo)
 y responde 403 `no_membership` si el token no trae `org_id`.
 
-### Proyecto en la nube (una vez)
+### Proyecto en la nube
 
-1. Crear el proyecto con la cuenta de Yaguaretech (plan Free, región São Paulo). Guardar la
-   contraseña de la base, la URL, la anon key y la service role key fuera del repo.
-2. Aplicar las migraciones: `supabase link --project-ref <ref>` y `supabase db push`.
-3. Authentication → Sign In / Providers: Email activo, **Allow new users to sign up apagado**,
-   confirmación de email apagada, vencimiento del OTP en 3600 s.
-4. Authentication → Hooks → Custom Access Token → `public.custom_access_token_hook`.
-5. Authentication → URL Configuration: Site URL `https://solari.yaguaretech.net`; Redirect URLs
-   `https://*.yaguaretech.net/auth/callback` y `http://localhost:3000/auth/callback`.
-6. En Amplify (y en `web/.env.local` para probar): `NEXT_PUBLIC_SUPABASE_URL` y
-   `NEXT_PUBLIC_SUPABASE_ANON_KEY`. La service role key nunca va al front.
+`crm-inmobiliario` (ref `jwijjmlnwleqawuiqasm`), plan Free, São Paulo (`sa-east-1`), Postgres 17. La
+API en AWS Lambda está en la misma región (ver `../api/README.md`).
+
+La CLI usa el login de Supabase (`supabase login`) y el proyecto enlazado (`supabase link
+--project-ref jwijjmlnwleqawuiqasm`); no pide la contraseña de la base. Para el proyecto en la nube
+los comandos llevan `--remote`; sin eso apuntan al Supabase local.
+
+**Migraciones:**
+
+```bash
+supabase db push --remote --dry-run     # qué va a aplicar
+supabase db push --remote
+supabase migration list --remote        # aplicadas en la nube y en el repo
+```
+
+**Auth** (registro cerrado, hook, URLs de vuelta, SMTP, plantillas en español) sale de
+`config.toml`: la configuración base es la del stack local y `[remotes.production]` la pisa para la
+nube. La Data API (PostgREST) está apagada en la nube: los datos van por la API en FastAPI.
+`config push` solo manda lo que el archivo declara. **Siempre con el script**, que carga las
+credenciales SMTP desde Secrets Manager, se niega a seguir si faltan y muestra el diff antes:
+
+```bash
+supabase/push-config.sh          # diff y pregunta antes de subir
+```
+
+Un `supabase config push` directo, sin `SUPABASE_SMTP_USER`, sube el texto `env(SUPABASE_SMTP_USER)`
+como usuario SMTP y los mails de acceso dejan de salir.
+
+**Mails de Auth (Amazon SES, `sa-east-1`):** remitente «Gestión inmobiliaria
+<noreply@yaguaretech.net>»; el dominio ya tiene DKIM, MAIL FROM (`mail.yaguaretech.net`) y DMARC.
+Las credenciales son de un usuario IAM propio (`crm-inmobiliario-ses-smtp`) que solo puede mandar
+como `noreply@yaguaretech.net`; su contraseña SMTP está en el secreto `crm-inmobiliario/ses-smtp`.
+Mientras la cuenta de SES esté en modo de prueba (sandbox), solo llegan mails a direcciones
+verificadas en SES **y** permitidas en la política de ese usuario (el sandbox autoriza también al
+destinatario). Las plantillas están en `templates/`.
+
+**Invitaciones:** un usuario invitado tiene que abrir primero el mail de invitación. Hasta entonces
+no está confirmado, y con el registro cerrado el magic link le responde `signup_disabled` (el front
+muestra «no tiene acceso»).
+
+**Front (Amplify, y `web/.env.local` para probar):** `NEXT_PUBLIC_SUPABASE_URL` y
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` (la clave *publishable*). La clave secreta nunca va al front.
 
 ## Alta de una inmobiliaria (sin deploy)
 
@@ -106,6 +138,11 @@ select app.add_member('<org_id>', '<id del usuario en auth.users>', 'admin', 'No
 -- módulos opcionales, apagados por defecto:
 update organization_modules set enabled = true, config = '{…}' where org_id = '<org_id>' and module_key = 'aguavista';
 ```
+
+Su subdominio, en los dos lugares que listan hosts exactos (no hay comodín: `yaguaretech.net` tiene otros sitios):
+
+1. `config.toml` → `[remotes.production.auth]` `additional_redirect_urls`: `https://<slug>.yaguaretech.net/auth/callback`, y `supabase/push-config.sh`.
+2. `../api/template.yaml` → `CorsOriginRegex` (y el `parameter_overrides` de `api/samconfig.toml`): `^https://(solari|<slug>)\.yaguaretech\.net$`, y `sam deploy`.
 
 ## Tests
 
