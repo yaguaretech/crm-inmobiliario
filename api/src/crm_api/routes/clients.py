@@ -55,15 +55,17 @@ def list_clients(
     request: Request, q: str | None = None, phone: str | None = None, caller: Caller = Depends(get_caller)
 ) -> list[ClientSummary]:
     """Clientes de la organización. `q` busca por nombre, teléfono o email; `phone`, duplicados exactos."""
-    text = query_text(q, "q", "Búsqueda", MAX_SEARCH)
-    phone = query_text(phone, "phone", "Teléfono", MAX_PHONE)
+    text = query_text(q, "q", "Búsqueda", MAX_SEARCH)  # blank: no search
+    # An exact lookup: absent is no filter, but present without digits (blank included)
+    # matches nothing; the new-lead form takes the first row as the existing client.
+    exact = None if phone is None else digits(query_text(phone, "phone", "Teléfono", MAX_PHONE) or "")
     where: list[sql.Composable] = []
     params: list[Any] = []
-    if phone is not None:
-        if not digits(phone):
+    if exact is not None:
+        if not exact:
             return []
         where.append(sql.SQL("c.phone_normalized = %s"))
-        params.append(digits(phone))
+        params.append(exact)
     if text:
         cond = [sql.SQL("c.name ilike %s"), sql.SQL("c.email ilike %s")]
         params += [like_pattern(text), like_pattern(text)]

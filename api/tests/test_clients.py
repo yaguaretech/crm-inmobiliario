@@ -60,6 +60,9 @@ class TestList:
         ]
         assert [c["id"] for c in _list(client, mint(ADMIN_B), phone="+595 981 555 101")] == [crm["marcos_b"]]
         assert _list(client, mint(AGENT_A), phone="sin dígitos") == []
+        # Blank is still an exact lookup that matches nothing, not "no filter".
+        assert _list(client, mint(AGENT_A), phone="   ") == []
+        assert _list(client, mint(AGENT_A), phone="") == []
 
     def test_a_search_or_phone_with_nul_or_too_long_is_422(self, client: TestClient, mint: Mint) -> None:
         token = mint(ADMIN_A)
@@ -139,7 +142,7 @@ class TestCreate:
 
     def test_the_longest_accepted_values_are_saved(self, client: TestClient, mint: Mint) -> None:
         body = {
-            "name": "N" * 200,
+            "name": "\U0001f600" * 200,  # the limit counts characters (code points), like the mock
             "phone": "+595 973 000 001" + " " * 14,
             "email": "a" * 240 + "@rios.test.py",
             "notes": "n" * 5000,

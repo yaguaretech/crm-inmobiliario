@@ -220,6 +220,9 @@ describe("validación de textos y del inmueble", () => {
       return r.data.title;
     };
     expect(await title("POST", "/clients", { name: "Ana\u0000", phone: "+595 974 000 001" })).toBe("Nombre: tiene un carácter inválido");
+    // The limit counts characters (code points), like the API: 200 emoji fit, 201 don't.
+    expect((await call(SOLARI_AGENT, "POST", "/clients", { name: "\u{1F600}".repeat(200), phone: "+595 974 000 006" })).status).toBe(201);
+    expect(await title("POST", "/clients", { name: "\u{1F600}".repeat(201), phone: "+595 974 000 007" })).toBe("Nombre: hasta 200 caracteres");
     expect(await title("POST", "/clients", { name: "Ana", phone: "9".repeat(31) })).toBe("Teléfono: hasta 30 caracteres");
     expect(await title("POST", "/clients", { name: "Ana", phone: "+595 974 000 002", email: "no es mail" })).toBe("Revisá el email");
     expect(await title("POST", "/clients", { name: "Ana", phone: "+595 974 000 003", notes: "n".repeat(5001) })).toBe("Notas: hasta 5000 caracteres");
@@ -230,6 +233,13 @@ describe("validación de textos y del inmueble", () => {
     expect((await call<{ email: string | null }>(SOLARI_AGENT, "GET", `/clients/${client.id}`)).data.email).toBeNull();
     expect(await title("PATCH", `/clients/${client.id}`, { email: "sin-arroba" })).toBe("Revisá el email");
     expect(await title("POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", note: "x".repeat(5001) })).toBe("Nota: hasta 5000 caracteres");
+  });
+
+  it("buscar por teléfono sin dígitos (o en blanco) no trae a nadie", async () => {
+    for (const phone of ["", "%20%20%20", "sin-digitos"]) {
+      const r = await call<ClientSummary[]>(SOLARI_AGENT, "GET", `/clients?phone=${phone}`);
+      expect([r.status, r.data]).toEqual([200, []]);
+    }
   });
 
   it("una unidad y un desarrollo juntos tienen que coincidir", async () => {

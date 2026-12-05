@@ -240,7 +240,8 @@ function badText(fields: Record<string, unknown>) {
     const [label, max] = TEXT_LIMITS[key];
     const text = value.trim();
     if (text.includes("\u0000")) return problem(422, `${label}: tiene un carácter inválido`, "invalid", key);
-    if (text.length > max) return problem(422, `${label}: hasta ${max} caracteres`, "invalid", key);
+    // Code points, like the contract's maxLength and the API (an emoji is 1, not 2 UTF-16 units).
+    if ([...text].length > max) return problem(422, `${label}: hasta ${max} caracteres`, "invalid", key);
   }
   return null;
 }
@@ -296,7 +297,8 @@ export const handlers = [
       const bad = badText({ q, phone });
       if (bad) return bad;
       let rows = db().clients.filter((c) => c.org_id === ctx.org.id);
-      if (phone) rows = rows.filter((c) => normalizePhone(c.phone) === normalizePhone(phone));
+      // Present without digits (blank or "?phone=") matches nothing, like the API.
+      if (phone !== null) rows = rows.filter((c) => normalizePhone(phone) !== "" && normalizePhone(c.phone) === normalizePhone(phone));
       if (q) rows = rows.filter((c) => includes(c.name, q) || includes(c.email, q) || normalizePhone(c.phone).includes(normalizePhone(q) || "~"));
       return HttpResponse.json(rows.map(toClientSummary).sort((a, b) => (b.last_activity_at ?? "").localeCompare(a.last_activity_at ?? "")));
     }),
