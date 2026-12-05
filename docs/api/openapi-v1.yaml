@@ -74,7 +74,7 @@ paths:
     get:
       tags: [organización]
       operationId: listAgents
-      summary: Asesores y admins de la organización (para asignar y filtrar).
+      summary: Asesores y admins activos de la organización (para asignar y filtrar). Los dados de baja no aparecen.
       responses:
         "200":
           description: OK
@@ -168,7 +168,8 @@ paths:
       operationId: updateLead
       summary: |
         Cambio de etapa, operación, canal o inmueble. Un asesor solo edita los leads que tiene asignados (403).
-        Reasignar (`assigned_agent_id`) es solo para admin (403).
+        Reasignar (`assigned_agent_id`) es solo para admin (403), y solo a un miembro activo: a alguien dado de baja, 422.
+        Los leads que ya tenía conservan la asignación hasta que el admin los reasigne.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/LeadPatch" } } }
@@ -340,7 +341,7 @@ components:
       required: [title, status]
       properties:
         type: { type: string }
-        title: { type: string, description: Mensaje para mostrar al usuario, en español }
+        title: { type: string, description: "Mensaje para mostrar al usuario, en español" }
         status: { type: integer }
         code: { type: string, description: "Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone" }
         detail: { type: string }
@@ -482,7 +483,7 @@ components:
         development_id: { type: [string, "null"] }
         channel: { $ref: "#/components/schemas/Channel" }
         operation: { $ref: "#/components/schemas/Operation" }
-        stage_id: { type: [string, "null"], description: Si se omite, la primera etapa }
+        stage_id: { type: [string, "null"], description: "Si se omite, la primera etapa" }
         assigned_agent_id: { type: [string, "null"], description: "Asesor: siempre queda asignado a sí mismo" }
         created_via: { $ref: "#/components/schemas/CreatedVia" }
         note: { type: [string, "null"], description: "Primera nota: la API la guarda como interacción `nota` en la misma transacción" }

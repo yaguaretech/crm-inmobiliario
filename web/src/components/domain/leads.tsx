@@ -163,6 +163,20 @@ export function LeadFiltersBar({
   );
 }
 
+/**
+ * Agents for the "Asesor" filter: the active ones (/agents) plus anyone who left but still has
+ * leads in view, so the admin can find those leads to reassign them.
+ */
+export function filterAgents(agents: Agent[], leads: Lead[]): Agent[] {
+  const active = new Set(agents.map((a) => a.id));
+  const departed = new Map<string, Agent>();
+  for (const l of leads) {
+    const a = l.assigned_agent;
+    if (a && !active.has(a.id)) departed.set(a.id, { ...a, name: `${a.name} (dado de baja)` });
+  }
+  return [...agents, ...[...departed.values()].sort((x, y) => x.name.localeCompare(y.name, "es"))];
+}
+
 /** Reads/writes lead filters in the URL so a filtered view can be shared or reloaded. */
 export function filtersFromParams(p: URLSearchParams): LeadFilters {
   const f: LeadFilters = {};

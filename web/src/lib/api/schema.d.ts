@@ -62,7 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Asesores y admins de la organización (para asignar y filtrar). */
+        /** Asesores y admins activos de la organización (para asignar y filtrar). Los dados de baja no aparecen. */
         get: operations["listAgents"];
         put?: never;
         post?: never;
@@ -141,7 +141,8 @@ export interface paths {
         options?: never;
         head?: never;
         /** Cambio de etapa, operación, canal o inmueble. Un asesor solo edita los leads que tiene asignados (403).
-         *     Reasignar (`assigned_agent_id`) es solo para admin (403).
+         *     Reasignar (`assigned_agent_id`) es solo para admin (403), y solo a un miembro activo: a alguien dado de baja, 422.
+         *     Los leads que ya tenía conservan la asignación hasta que el admin los reasigne.
          *      */
         patch: operations["updateLead"];
         trace?: never;
@@ -337,7 +338,7 @@ export interface components {
     schemas: {
         Problem: {
             type?: string;
-            /** @description Mensaje para mostrar al usuario */
+            /** @description Mensaje para mostrar al usuario, en español */
             title: string;
             status: number;
             /** @description Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone */
@@ -469,7 +470,7 @@ export interface components {
             development_id?: string | null;
             channel: components["schemas"]["Channel"];
             operation: components["schemas"]["Operation"];
-            /** @description Si se omite */
+            /** @description Si se omite, la primera etapa */
             stage_id?: string | null;
             /** @description Asesor: siempre queda asignado a sí mismo */
             assigned_agent_id?: string | null;

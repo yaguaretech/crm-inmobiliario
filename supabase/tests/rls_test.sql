@@ -267,6 +267,19 @@ set role authenticated;
 select t.ok((select count(*) from leads) = 0, 'a deactivated member sees nothing even with a valid token');
 reset role;
 
+-- Someone who left cannot get new leads; the leads they already had keep the assignment.
+select t.login('00000000-0000-0000-0000-0000000000a1');
+set role authenticated;
+select t.throws($$ update leads set assigned_agent_id = '00000000-0000-0000-0000-0000000000a3' where id = '40000000-0000-0000-0000-0000000000a9' $$,
+  '23503', 'cannot reassign a lead to a member who left (API: 422)');
+select t.throws($$ insert into leads (client_id, channel, operation, assigned_agent_id) values ('30000000-0000-0000-0000-00000000000a', 'web', 'compra', '00000000-0000-0000-0000-0000000000a3') $$,
+  '23503', 'cannot create a lead assigned to a member who left');
+select t.ok(t.affected($$ update leads set channel = 'otro' where id = '40000000-0000-0000-0000-0000000000a3' $$) = 1,
+  'a lead of a member who left can still be edited and keeps the assignment');
+select t.ok(t.affected($$ update leads set assigned_agent_id = null where id = '40000000-0000-0000-0000-0000000000a3' $$) = 1,
+  'the admin can take the lead away from a member who left');
+reset role;
+
 -- A forged claim pointing to another organization gives nothing either.
 select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-0000000000a2', 'org_id', current_setting('t.org_b'))::text, false);
 set role authenticated;

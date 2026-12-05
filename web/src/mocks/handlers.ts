@@ -220,6 +220,9 @@ function logInteraction(lead: LeadRecord, type_key: string, fields: Omit<Interac
   return row;
 }
 
+/** An active member of the organization (same rule as the leads trigger in the database). */
+const isAssignable = (org_id: string, user_id: string) => db().users.some((u) => u.id === user_id && u.org_id === org_id && u.active !== false);
+
 const includes = (hay: string | null | undefined, q: string) => (hay ?? "").toLowerCase().includes(q.toLowerCase());
 
 const validChannel = new Set(["whatsapp", "instagram", "facebook", "web", "referido", "otro"]);
@@ -257,7 +260,8 @@ export const handlers = [
     ),
   ),
 
-  http.get(`${API}/agents`, authed(({ ctx }) => HttpResponse.json(db().users.filter((u) => u.org_id === ctx.org.id).map(toAgent)))),
+  // Members who left (active: false) are not offered to assign; their old leads keep showing them.
+  http.get(`${API}/agents`, authed(({ ctx }) => HttpResponse.json(db().users.filter((u) => u.org_id === ctx.org.id && u.active !== false).map(toAgent)))),
 
   // ── clients
   http.get(
@@ -355,7 +359,7 @@ export const handlers = [
       if (!stages.some((s) => s.id === stage_id)) return problem(422, "Etapa inválida", "invalid");
       let assigned = body.assigned_agent_id ?? null;
       if (ctx.user.role === "agent") assigned = ctx.user.id;
-      else if (assigned && !db().users.some((u) => u.id === assigned && u.org_id === org)) return problem(422, "Asesor inválido", "invalid");
+      else if (assigned && !isAssignable(org, assigned)) return problem(422, "Asesor inválido", "invalid");
       const now = nowIso();
       const row: LeadRecord = { id: newId("lead"), org_id: org, client_id: body.client_id, unit_id: body.unit_id ?? null, development_id: body.development_id ?? null, channel: body.channel, operation: body.operation, stage_id, assigned_agent_id: assigned, created_via: body.created_via ?? "formulario", created_at: now, updated_at: now, last_interaction_at: null };
       db().leads.push(row);
@@ -385,7 +389,7 @@ export const handlers = [
       if (!isAdmin && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés editar los leads que tenés asignados", "forbidden");
       if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== l.assigned_agent_id) {
         if (!isAdmin) return problem(403, "Solo un admin puede reasignar leads", "forbidden");
-        if (body.assigned_agent_id && !db().users.some((u) => u.id === body.assigned_agent_id && u.org_id === org)) return problem(422, "Asesor inválido", "invalid");
+        if (body.assigned_agent_id && !isAssignable(org, body.assigned_agent_id)) return problem(422, "Asesor inválido", "invalid");
       }
       if (body.stage_id && !db().stages.some((s) => s.id === body.stage_id && s.org_id === org)) return problem(422, "Etapa inválida", "invalid");
       if (body.channel && !validChannel.has(body.channel)) return problem(422, "Canal inválido", "invalid");

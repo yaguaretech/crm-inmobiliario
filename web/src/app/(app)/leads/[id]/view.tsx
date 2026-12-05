@@ -110,6 +110,12 @@ export default function LeadPage() {
               <Field label="Asesor" hint={isAdmin ? undefined : "Solo un admin puede reasignar."}>
                 <Select value={l.assigned_agent?.id ?? ""} disabled={!isAdmin || update.isPending} onChange={(e) => save({ assigned_agent_id: e.target.value || null })}>
                   <option value="">Sin asignar</option>
+                  {/* Assigned to someone who left: /agents no longer lists them, but the lead still shows who has it. */}
+                  {l.assigned_agent && agents.data && !agents.data.some((a) => a.id === l.assigned_agent!.id) && (
+                    <option value={l.assigned_agent.id} disabled>
+                      {l.assigned_agent.name} (dado de baja)
+                    </option>
+                  )}
                   {(agents.data ?? []).map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}

@@ -78,6 +78,23 @@ describe("modo demo (sin Supabase)", () => {
   });
 });
 
+describe("Supabase a medio configurar", () => {
+  it("una URL sin anon key queda en modo demo en vez de fallar en cada pedido", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      vi.resetModules();
+      const auth = await import("./index");
+      expect(auth.DEMO_AUTH).toBe(true);
+      expect(await auth.signInWithEmail("carlos@solari.demo")).toEqual({ kind: "signed_in" });
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("NEXT_PUBLIC_SUPABASE_ANON_KEY"));
+    } finally {
+      error.mockRestore();
+    }
+  });
+});
+
 describe("signInErrorMessage", () => {
   it("traduce los errores de Supabase Auth", () => {
     expect(signInErrorMessage({ message: "Signups not allowed for otp" })).toContain("no tiene acceso");

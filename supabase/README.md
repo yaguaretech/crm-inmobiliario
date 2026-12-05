@@ -12,6 +12,7 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 | `…0300_catalog.sql` | `developments`, `units`. |
 | `…0400_module_aguavista.sql` | `aguavista_lots` (tabla del módulo) y `aguavista_set_lot_status()`. |
 | `…0500_storage_and_onboarding.sql` | Bucket `org-files` con carpeta por organización, `app.create_organization()` y `app.add_member()`. |
+| `20261205000100_assign_active_members.sql` | Solo se asignan leads a miembros activos (`app.check_assignable()`). |
 
 ## Reglas que aplica la base
 
@@ -23,6 +24,8 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 - Todos los miembros leen clientes, leads e historial de su organización (supuesto a
   confirmar con Solari). Un asesor edita solo sus leads; reasignar es de admin; el asesor que
   crea un lead queda asignado. Catálogo: lee cualquiera, escribe el admin.
+- Solo se asignan leads a miembros activos: a alguien dado de baja no le llegan leads nuevos,
+  pero los que tenía conservan la asignación hasta que el admin los reasigne.
 - Las columnas de sistema (`created_at`, `updated_at`, `created_by`, `last_interaction_at`,
   y `created_via` después del alta) las pone la base aunque el usuario mande otra cosa por la
   Data API de Supabase.

@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { AppShell } from "@/components/shell/app-shell";
 import { Button, Card, EmptyState, ErrorBox, Spinner } from "@/components/ui";
-import { errorText, isStatus, useMe } from "@/lib/api/queries";
+import { errorText, isCode, isStatus, useMe } from "@/lib/api/queries";
 import { signOut } from "@/lib/auth";
 import { getAccessToken } from "@/lib/auth/session";
 import { applyBrand } from "@/lib/tenant/theme";
@@ -19,11 +19,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    getAccessToken().then((t) => {
-      if (cancelled) return;
-      setHasToken(!!t);
-      if (!t) router.replace("/ingresar");
-    });
+    getAccessToken()
+      .catch(() => null)
+      .then((t) => {
+        if (cancelled) return;
+        setHasToken(!!t);
+        if (!t) router.replace("/ingresar");
+      });
     return () => {
       cancelled = true;
     };
@@ -41,7 +43,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   // Signed in, but not a member of any agency (left it, or Yaguaretech staff): sending them
   // back to the login would loop, so say it and let them sign out.
-  if (me.error && isStatus(me.error, 403))
+  if (me.error && isCode(me.error, "no_membership"))
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
         <Card className="w-full max-w-[420px]">

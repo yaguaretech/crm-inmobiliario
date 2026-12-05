@@ -163,6 +163,24 @@ describe("permisos sobre leads", () => {
     expect(r.data.assigned_agent?.id).toBe(SOLARI_OTHER_AGENT);
   });
 
+  it("a alguien dado de baja no se le asignan leads nuevos, pero conserva los que tenía", async () => {
+    const theirs = await leadOf(SOLARI_OTHER_AGENT);
+    db().users.find((u) => u.id === SOLARI_OTHER_AGENT)!.active = false;
+    const agents = await call<{ id: string }[]>(SOLARI_ADMIN, "GET", "/agents");
+    expect(agents.data.map((a) => a.id)).not.toContain(SOLARI_OTHER_AGENT);
+
+    const mine = await leadOf(SOLARI_AGENT);
+    expect((await call(SOLARI_ADMIN, "PATCH", `/leads/${mine.id}`, { assigned_agent_id: SOLARI_OTHER_AGENT })).status).toBe(422);
+    const client = (await call<ClientSummary[]>(SOLARI_ADMIN, "GET", "/clients")).data[0];
+    expect((await call(SOLARI_ADMIN, "POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", assigned_agent_id: SOLARI_OTHER_AGENT })).status).toBe(422);
+
+    // Their lead still shows them, can be edited and reassigned.
+    const kept = await call<Lead>(SOLARI_ADMIN, "PATCH", `/leads/${theirs.id}`, { channel: "otro" });
+    expect(kept.status).toBe(200);
+    expect(kept.data.assigned_agent?.id).toBe(SOLARI_OTHER_AGENT);
+    expect((await call(SOLARI_ADMIN, "PATCH", `/leads/${theirs.id}`, { assigned_agent_id: SOLARI_AGENT })).status).toBe(200);
+  });
+
   it("un lead creado por un asesor queda asignado a ese asesor", async () => {
     const client = (await call<ClientSummary[]>(SOLARI_AGENT, "GET", "/clients")).data[0];
     const r = await call<Lead>(SOLARI_AGENT, "POST", "/leads", { client_id: client.id, channel: "whatsapp", operation: "compra", assigned_agent_id: SOLARI_ADMIN });

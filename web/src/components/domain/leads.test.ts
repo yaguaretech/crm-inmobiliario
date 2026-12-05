@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Lead, Stage } from "@/lib/api/types";
 
-import { filtersFromParams, filtersToQuery, isStale } from "./leads";
+import { filterAgents, filtersFromParams, filtersToQuery, isStale } from "./leads";
 
 const NOW = new Date("2026-11-27T12:00:00Z").getTime();
 const open: Stage = { id: "s1", name: "Contactado", position: 1, kind: "open" };
@@ -26,5 +26,22 @@ describe("filtros en la URL", () => {
     const f = { stage_id: "org-solari:st-new", agent_id: "none", q: "marcos" };
     expect(filtersFromParams(new URLSearchParams(filtersToQuery(f)))).toEqual(f);
     expect(filtersToQuery({})).toBe("");
+  });
+});
+
+describe("filterAgents", () => {
+  const ana = { id: "a1", name: "Ana", role: "agent" as const };
+  const withAgent = (agent: { id: string; name: string; role: "agent" | "admin" } | null) => ({ assigned_agent: agent }) as Lead;
+
+  it("suma a quien se dio de baja si todavía tiene leads, para poder encontrarlos y reasignarlos", () => {
+    const leads = [withAgent(ana), withAgent({ id: "x", name: "Pedro", role: "agent" }), withAgent({ id: "x", name: "Pedro", role: "agent" }), withAgent(null)];
+    expect(filterAgents([ana], leads).map((a) => [a.id, a.name])).toEqual([
+      ["a1", "Ana"],
+      ["x", "Pedro (dado de baja)"],
+    ]);
+  });
+
+  it("sin leads de alguien dado de baja, es la lista de activos", () => {
+    expect(filterAgents([ana], [withAgent(ana)])).toEqual([ana]);
   });
 });
