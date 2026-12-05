@@ -24,8 +24,9 @@ class Settings(BaseSettings):
     supabase_url: str
     # Postgres through the Supabase pooler in transaction mode (cloud: port 6543).
     database_url: str
-    # Front origins allowed to call the API: every organization's subdomain and local dev.
-    cors_origin_regex: str = r"^https://[a-z0-9-]+\.yaguaretech\.net$|^http://localhost:3000$"
+    # Front origins allowed to call the API. The default is local development only; in AWS the list of
+    # organization hosts comes from template.yaml (CorsOriginRegex).
+    cors_origin_regex: str = r"^http://localhost:3000$"
     jwt_audience: str = "authenticated"
     # Only when the API reaches Supabase by another name than the one in the tokens' `iss`
     # (e.g. the Lambda emulator inside Docker). Empty: <SUPABASE_URL>/auth/v1.

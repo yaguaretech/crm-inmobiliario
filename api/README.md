@@ -133,7 +133,9 @@ Una variable mal cargada (`DATABASE_URL` que no es una URL de Postgres, `SUPABAS
 `https://`) hace fallar la Lambda al arrancar con `Invalid configuration: <VARIABLE>: …`, visible en
 los logs de CloudWatch, sin mostrar el valor.
 
-La salida `ApiUrl` + `/api/v1` es el `NEXT_PUBLIC_API_URL` del front.
+La salida `ApiUrl` + `/api/v1` es el `NEXT_PUBLIC_API_URL` del front. CORS acepta solo los hosts
+exactos de `CorsOriginRegex` (uno por inmobiliaria; `yaguaretech.net` también tiene otros sitios): el
+alta de una inmobiliaria suma el suyo ahí y en `samconfig.toml`, y vuelve a deployar.
 
 ## Qué tiene que cumplir
 1. **Contrato:** `../docs/api/openapi-v1.yaml` (rutas, payloads, errores `problem+json`).

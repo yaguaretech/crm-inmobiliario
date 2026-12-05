@@ -52,8 +52,11 @@ enabled = false
 
 [remotes.production.auth]
 site_url = "https://solari.yaguaretech.net"
+# Exact URLs, one per organization: yaguaretech.net also hosts other sites (landing, other projects,
+# email tracking), and a magic link hands its tokens to whichever host it returns to. The onboarding
+# of a new agency adds its line here and runs supabase/push-config.sh (no deploy).
 additional_redirect_urls = [
-  "https://*.yaguaretech.net/auth/callback",
+  "https://solari.yaguaretech.net/auth/callback",
   "http://localhost:3000/auth/callback",
 ]
 

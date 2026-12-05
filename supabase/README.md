@@ -104,18 +104,15 @@ supabase migration list --remote        # aplicadas en la nube y en el repo
 **Auth** (registro cerrado, hook, URLs de vuelta, SMTP, plantillas en español) sale de
 `config.toml`: la configuración base es la del stack local y `[remotes.production]` la pisa para la
 nube. La Data API (PostgREST) está apagada en la nube: los datos van por la API en FastAPI.
-`config push` solo manda lo que el archivo declara; las credenciales SMTP se cargan desde Secrets
-Manager en el momento:
+`config push` solo manda lo que el archivo declara. **Siempre con el script**, que carga las
+credenciales SMTP desde Secrets Manager, se niega a seguir si faltan y muestra el diff antes:
 
 ```bash
-J=$(aws secretsmanager get-secret-value --secret-id crm-inmobiliario/ses-smtp \
-      --profile yaguaretech --region sa-east-1 --query SecretString --output text)
-export SUPABASE_SMTP_USER=$(echo "$J" | python3 -c 'import sys,json; print(json.load(sys.stdin)["username"])')
-export SUPABASE_SMTP_PASS=$(echo "$J" | python3 -c 'import sys,json; print(json.load(sys.stdin)["password"])')
-unset J
-supabase config diff                    # tiene que mostrar solo lo que cambiaste
-supabase config push
+supabase/push-config.sh          # diff y pregunta antes de subir
 ```
+
+Un `supabase config push` directo, sin `SUPABASE_SMTP_USER`, sube el texto `env(SUPABASE_SMTP_USER)`
+como usuario SMTP y los mails de acceso dejan de salir.
 
 **Mails de Auth (Amazon SES, `sa-east-1`):** remitente «Gestión inmobiliaria
 <noreply@yaguaretech.net>»; el dominio ya tiene DKIM, MAIL FROM (`mail.yaguaretech.net`) y DMARC.
@@ -141,6 +138,11 @@ select app.add_member('<org_id>', '<id del usuario en auth.users>', 'admin', 'No
 -- módulos opcionales, apagados por defecto:
 update organization_modules set enabled = true, config = '{…}' where org_id = '<org_id>' and module_key = 'aguavista';
 ```
+
+Su subdominio, en los dos lugares que listan hosts exactos (no hay comodín: `yaguaretech.net` tiene otros sitios):
+
+1. `config.toml` → `[remotes.production.auth]` `additional_redirect_urls`: `https://<slug>.yaguaretech.net/auth/callback`, y `supabase/push-config.sh`.
+2. `../api/template.yaml` → `CorsOriginRegex` (y el `parameter_overrides` de `api/samconfig.toml`): `^https://(solari|<slug>)\.yaguaretech\.net$`, y `sam deploy`.
 
 ## Tests
 
