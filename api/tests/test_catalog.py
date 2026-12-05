@@ -134,6 +134,7 @@ class TestUnits:
         assert [u["id"] for u in _get(client, token, "units", q="frente al lago")] == [Z1]
         assert [u["id"] for u in _get(client, token, "units", q="z-2")] == [Z2]
         assert _get(client, token, "units", development_id="dev-42") == []  # not an id: matches nothing
+        assert _get(client, token, "units", development_id="") == []  # present but empty: not an id either
         assert _get(client, token, "units", q="_") == []
         assert_problem(client.get("/api/v1/units", params={"kind": "chalet"}, headers=auth(token)), 422, "invalid")
 

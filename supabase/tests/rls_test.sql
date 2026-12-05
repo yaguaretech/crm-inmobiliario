@@ -122,8 +122,8 @@ select t.ok((select phone_country from organizations where id = current_setting(
   'onboarding stores the country; the old 3-argument call still works');
 select t.throws($$ update organizations set phone_country = '+595' where slug = 'beta' $$, '23514', 'the country is digits only');
 
-select t.ok(not exists (select 1 from pg_policies where schemaname = 'public' and tablename in ('developments', 'units') and cmd = 'ALL'),
-  'catalog write policies are split by command (no overlap with the read policy)');
+select t.ok(not exists (select 1 from pg_policies where schemaname = 'public' and cmd = 'ALL'),
+  'no FOR ALL policy in public: write policies are split by command (no overlap with the read ones)');
 select t.ok((select public from storage.buckets where id = 'org-public') and not (select public from storage.buckets where id = 'org-files'),
   'catalog photos bucket is public; the files bucket stays private');
 
@@ -145,6 +145,7 @@ select t.ok((select count(*) from clients) = 1 and (select count(*) from leads) 
 select t.ok(not exists (select 1 from leads where id = '40000000-0000-0000-0000-00000000000b'), 'a lead of B is not found (API: 404)');
 select t.ok((select count(*) from memberships) = 3 and (select count(*) from profiles) = 3, 'agent lists the members of A only');
 select t.ok((select count(*) from aguavista_lots) = 1, 'module rows are visible when the module is on');
+select t.ok(t.affected($$ update aguavista_lots set sector = sector $$) = 0, 'agent cannot edit module rows directly');
 
 select t.throws($$ insert into clients (org_id, name, phone) values ('$$ || current_setting('t.org_b') || $$', 'X', '123456789') $$,
   '42501', 'cannot create a client in another organization');
@@ -287,6 +288,7 @@ select t.throws($$ update leads set assigned_agent_id = '00000000-0000-0000-0000
 select t.ok(t.affected($$ update leads set channel = 'otro' where id = '40000000-0000-0000-0000-00000000000b' $$) = 0,
   'admin cannot touch leads of B');
 select t.ok(t.affected($$ update units set price = 1100 where id = '20000000-0000-0000-0000-00000000000a' $$) = 1, 'admin edits the catalog');
+select t.ok(t.affected($$ update aguavista_lots set sector = sector $$) = 1, 'admin edits module rows when the module is on');
 select t.ok(t.affected($$ insert into storage.objects (bucket_id, name) values ('org-files', '$$ || current_setting('t.org_a') || $$/logo.png') $$) = 1,
   'admin uploads to their organization''s folder');
 select t.throws($$ insert into storage.objects (bucket_id, name) values ('org-files', '$$ || current_setting('t.org_b') || $$/logo.png') $$,
@@ -310,6 +312,9 @@ reset role;
 select t.login('00000000-0000-0000-0000-0000000000b1');
 set role authenticated;
 select t.ok((select count(*) from aguavista_lots) = 0, 'module rows are invisible when the module is off (API: 404)');
+select t.throws($$ insert into aguavista_lots (unit_id, org_id, number, block, sector)
+  values ('20000000-0000-0000-0000-00000000000b', '$$ || current_setting('t.org_b') || $$', '2', '1', 'x') $$,
+  '42501', 'admin cannot write module rows when the module is off');
 select t.ok((select count(*) from clients) = 1 and (select count(*) from leads) = 1, 'B sees only its own data');
 select t.ok((select count(*) from storage.objects) = 0, 'B does not see files of A');
 select t.throws($$ select public.aguavista_set_lot_status('20000000-0000-0000-0000-00000000000b', 'vendido') $$,
