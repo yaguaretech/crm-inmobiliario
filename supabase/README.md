@@ -29,7 +29,9 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 - Las columnas de sistema (`created_at`, `updated_at`, `created_by`, `last_interaction_at`,
   y `created_via` después del alta) las pone la base aunque el usuario mande otra cosa por la
   Data API de Supabase.
-- Cambiar la etapa de un lead deja una interacción `cambio_etapa` en la misma transacción.
+- Cambiar la etapa de un lead deja una interacción `cambio_etapa` en la misma transacción, y
+  reasignarlo, una `reasignacion` con el asesor anterior y el nuevo (id y nombre). La
+  reasignación no mueve `last_interaction_at`: no es contacto con el cliente.
 - `details` de cada interacción se valida contra `fields` del tipo y se guarda limpio.
 - Las filas de un módulo (`aguavista_lots`) no se ven si la organización no lo tiene activo.
 - Módulos, membresías y organizaciones se escriben solo con el service role (alta).

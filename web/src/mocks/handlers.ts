@@ -211,14 +211,21 @@ function cleanDetails(t: InteractionTypeRecord, d: Record<string, unknown> = {})
   return "Tipo inválido";
 }
 
-/** Same write path the API uses for user and system entries; keeps last_interaction_at current. */
+/** Same write path the API uses for user and system entries; keeps last_interaction_at current
+ *  (except for a reassignment, which is not contact with the client). */
 function logInteraction(lead: LeadRecord, type_key: string, fields: Omit<InteractionRecord, "id" | "org_id" | "lead_id" | "type_id" | "created_at">): InteractionRecord {
   const type = db().interaction_types.find((t) => t.org_id === lead.org_id && t.key === type_key)!;
   const row: InteractionRecord = { id: newId("int"), org_id: lead.org_id, lead_id: lead.id, type_id: type.id, created_at: nowIso(), ...fields };
   db().interactions.push(row);
-  if (!lead.last_interaction_at || row.occurred_at > lead.last_interaction_at) lead.last_interaction_at = row.occurred_at;
+  if (type.fields !== "assignment" && (!lead.last_interaction_at || row.occurred_at > lead.last_interaction_at)) lead.last_interaction_at = row.occurred_at;
   return row;
 }
+
+/** {id, name} of an agent for the reassignment history (kept even after they leave). */
+const agentRef = (id: string | null) => {
+  const u = id ? db().users.find((x) => x.id === id) : undefined;
+  return u ? { id: u.id, name: u.name } : null;
+};
 
 /** An active member of the organization (same rule as the leads trigger in the database). */
 const isAssignable = (org_id: string, user_id: string) => db().users.some((u) => u.id === user_id && u.org_id === org_id && u.active !== false);
@@ -434,15 +441,26 @@ export const handlers = [
         if (!isAdmin) return problem(403, "Solo un admin puede reasignar leads", "forbidden");
         if (body.assigned_agent_id && !isAssignable(org, body.assigned_agent_id)) return problem(422, "Asesor inválido", "invalid");
       }
+      if (body.stage_id === null || ("stage_id" in body && !body.stage_id?.trim())) return problem(422, "Elegí una etapa", "invalid");
+      if (body.channel === null || body.operation === null) return problem(422, "Elegí el canal y la operación", "invalid");
       if (body.stage_id && !db().stages.some((s) => s.id === body.stage_id && s.org_id === org)) return problem(422, "Etapa inválida", "invalid");
       if (body.channel && !validChannel.has(body.channel)) return problem(422, "Canal inválido", "invalid");
       if (body.operation && !validOperation.has(body.operation)) return problem(422, "Operación inválida", "invalid");
       if (body.unit_id && !db().units.some((u) => u.id === body.unit_id && u.org_id === org)) return notFound();
       if (body.development_id && !db().developments.some((d) => d.id === body.development_id && d.org_id === org)) return notFound();
+      // The property: the values the lead ends up with. A unit alone replaces the development (as in the new-lead form).
+      const patch: LeadPatch = { ...body };
+      if (patch.unit_id && patch.development_id === undefined) patch.development_id = null;
+      const unitId = patch.unit_id !== undefined ? patch.unit_id : l.unit_id;
+      const devId = patch.development_id !== undefined ? patch.development_id : l.development_id;
+      if (unitId && devId && db().units.find((u) => u.id === unitId)?.development_id !== devId) return problem(422, "La unidad no es de ese desarrollo", "invalid");
       const from = l.stage_id;
-      Object.assign(l, body, { updated_at: nowIso() });
+      const fromAgent = l.assigned_agent_id;
+      Object.assign(l, patch, { updated_at: nowIso() });
       if (body.stage_id && body.stage_id !== from)
         logInteraction(l, "cambio_etapa", { body: null, details: { from_stage_id: from, to_stage_id: body.stage_id }, author_id: ctx.user.id, occurred_at: l.updated_at });
+      if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== fromAgent)
+        logInteraction(l, "reasignacion", { body: null, details: { from_agent: agentRef(fromAgent), to_agent: agentRef(body.assigned_agent_id) }, author_id: ctx.user.id, occurred_at: l.updated_at });
       save();
       return HttpResponse.json(toLead(l));
     }),

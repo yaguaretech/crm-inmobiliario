@@ -10,7 +10,7 @@ import solari from "./fixtures/solari.json";
  * - Solari Bienes Raíces: catalog surveyed from its website, the `aguavista` module on.
  * - Inmobiliaria Río Claro: fictitious demo organization, no optional modules.
  */
-export const DB_VERSION = 6;
+export const DB_VERSION = 7; // 7: the «Cambio de asesor» system type
 
 export type OrgRecord = { id: string; slug: string; name: string; branding: Branding };
 export type ModuleRecord = { org_id: string; key: ModuleKey; enabled: boolean; config: Record<string, unknown> };
@@ -81,7 +81,7 @@ export type AguavistaLotRecord = {
   approximate: boolean;
 };
 
-export type InteractionFields = "none" | "amount" | "financing" | "stage_change";
+export type InteractionFields = "none" | "amount" | "financing" | "stage_change" | "assignment";
 export type InteractionTypeRecord = { id: string; org_id: string; key: string; name: string; position: number; fields: InteractionFields; system: boolean };
 export type InteractionRecord = {
   id: string;
@@ -136,6 +136,7 @@ const DEFAULT_INTERACTION_TYPES: Array<[string, string, InteractionFields, boole
   ["financiacion", "Financiación", "financing", false],
   ["oferta", "Oferta", "amount", false],
   ["cambio_etapa", "Cambio de etapa", "stage_change", true],
+  ["reasignacion", "Cambio de asesor", "assignment", true],
 ];
 
 /** Also part of onboarding: the default interaction types, editable per organization later. */

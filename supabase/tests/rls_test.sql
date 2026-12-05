@@ -90,7 +90,8 @@ select set_config('t.type_b', (select id::text from interaction_types where key 
 -- ───────── onboarding and JWT hook ─────────
 
 select t.ok((select count(*) from stages where org_id = current_setting('t.org_a')::uuid) = 7, 'onboarding creates the 7 default stages');
-select t.ok((select count(*) from interaction_types where org_id = current_setting('t.org_a')::uuid and system) = 1, 'onboarding creates the system stage-change type');
+select t.ok((select array_agg(key order by key) from interaction_types where org_id = current_setting('t.org_a')::uuid and system) = '{cambio_etapa,reasignacion}',
+  'onboarding creates the system types: stage change and reassignment');
 select t.ok((select count(*) from organization_modules where org_id = current_setting('t.org_b')::uuid and enabled) = 0, 'modules start off');
 select t.ok((select stage_id from leads where id = '40000000-0000-0000-0000-00000000000b') =
             (select id from stages where org_id = current_setting('t.org_b')::uuid and position = 0), 'a lead without stage starts in the first one');
@@ -176,6 +177,9 @@ select t.ok(exists (
 select t.throws($$ insert into interactions (lead_id, type_id, author_id, details)
   select '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), '{}' from interaction_types where key = 'cambio_etapa' $$,
   '42501', 'system interaction types cannot be posted');
+select t.throws($$ insert into interactions (lead_id, type_id, author_id, details)
+  select '40000000-0000-0000-0000-0000000000a2', id, auth.uid(), '{}' from interaction_types where key = 'reasignacion' $$,
+  '42501', 'a reassignment cannot be posted by hand');
 select t.throws($$ insert into interactions (lead_id, type_id, author_id, body)
   select '40000000-0000-0000-0000-0000000000a3', id, auth.uid(), 'hola' from interaction_types where key = 'llamada' $$,
   '42501', 'agent cannot log on a lead assigned to someone else');
@@ -233,8 +237,23 @@ reset role;
 
 select t.login('00000000-0000-0000-0000-0000000000a1');
 set role authenticated;
+select set_config('t.last_a2', (select last_interaction_at::text from leads where id = '40000000-0000-0000-0000-0000000000a2'), false);
 select t.ok(t.affected($$ update leads set assigned_agent_id = '00000000-0000-0000-0000-0000000000a3' where id = '40000000-0000-0000-0000-0000000000a2' $$) = 1,
   'admin reassigns a lead');
+select t.ok((select i.details = '{"from_agent": {"id": "00000000-0000-0000-0000-0000000000a2", "name": "Agente Uno"},
+                                  "to_agent": {"id": "00000000-0000-0000-0000-0000000000a3", "name": "Agente Dos"}}'::jsonb
+                    and i.author_id = '00000000-0000-0000-0000-0000000000a1'
+             from interactions i join interaction_types t on t.id = i.type_id
+             where i.lead_id = '40000000-0000-0000-0000-0000000000a2' and t.key = 'reasignacion'),
+  'a reassignment is logged in the history with both names and the admin as author');
+select t.ok((select last_interaction_at::text from leads where id = '40000000-0000-0000-0000-0000000000a2') = current_setting('t.last_a2'),
+  'a reassignment does not count as contact (last_interaction_at stays)');
+update leads set assigned_agent_id = '00000000-0000-0000-0000-0000000000a3', channel = 'referido' where id = '40000000-0000-0000-0000-0000000000a2';
+update leads set assigned_agent_id = null where id = '40000000-0000-0000-0000-0000000000a2';
+select t.ok((select array_agg(i.details -> 'to_agent' order by i.created_at, i.id) from interactions i join interaction_types t on t.id = i.type_id
+             where i.lead_id = '40000000-0000-0000-0000-0000000000a2' and t.key = 'reasignacion') = array['{"id": "00000000-0000-0000-0000-0000000000a3", "name": "Agente Dos"}'::jsonb, 'null'::jsonb],
+  'keeping the same agent logs nothing; leaving it unassigned logs to_agent null');
+update leads set assigned_agent_id = '00000000-0000-0000-0000-0000000000a3' where id = '40000000-0000-0000-0000-0000000000a2';
 select t.throws($$ update leads set assigned_agent_id = '00000000-0000-0000-0000-0000000000b1' where id = '40000000-0000-0000-0000-0000000000a2' $$,
   '23503', 'cannot assign a member of another organization');
 select t.ok(t.affected($$ update leads set channel = 'otro' where id = '40000000-0000-0000-0000-00000000000b' $$) = 0,

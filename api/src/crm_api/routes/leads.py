@@ -1,13 +1,14 @@
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, status
 from psycopg import sql
 
 from ..auth import Caller, get_caller
-from ..db import Database
+from ..db import Conn, Database
 from ..errors import ApiProblem, not_found
 from ..leads_sql import SELECT, as_uuid, digits, get_lead, like_pattern, query_text, to_lead
-from ..schemas import MAX_SEARCH, Channel, Lead, LeadInput
+from ..schemas import MAX_SEARCH, Channel, Lead, LeadInput, LeadPatch
 from .clients import client_exists
 
 router = APIRouter(tags=["leads"])
@@ -75,33 +76,47 @@ def list_leads(
     return [to_lead(r) for r in rows]
 
 
+def _unit(conn: Conn, raw: str) -> tuple[uuid.UUID, uuid.UUID | None]:
+    """The unit and its development. Malformed or of another organization: 404 (contract)."""
+    unit = as_uuid(raw)
+    row = conn.execute("select development_id from public.units where id = %s", (unit,)).fetchone() if unit else None
+    if unit is None or row is None:
+        raise not_found()
+    return unit, row["development_id"]
+
+
+def _development(conn: Conn, raw: str) -> uuid.UUID:
+    dev = as_uuid(raw)
+    if dev is None or not conn.execute("select 1 from public.developments where id = %s", (dev,)).fetchone():
+        raise not_found()
+    return dev
+
+
+def _stage(conn: Conn, raw: str) -> uuid.UUID:
+    stage = as_uuid(raw)
+    if stage is None or not conn.execute("select 1 from public.stages where id = %s", (stage,)).fetchone():
+        raise ApiProblem(422, "Etapa inválida", "invalid")
+    return stage
+
+
+def _check_property(unit_development: uuid.UUID | None, development: uuid.UUID | None) -> None:
+    """A lead with a unit and a development: the unit must be one of the development's (contract),
+    or the lead would show the unit and still be listed under another development."""
+    if development is not None and unit_development != development:
+        raise ApiProblem(422, "La unidad no es de ese desarrollo", "invalid")
+
+
 @router.post("/leads", response_model=Lead, status_code=status.HTTP_201_CREATED, operation_id="createLead")
 def create_lead(body: LeadInput, request: Request, caller: Caller = Depends(get_caller)) -> Lead:
     with _db(request).member_tx(caller) as conn:
         # Another organization's client or property is "not found", not a validation error (contract: 404).
         if not client_exists(conn, body.client_id):
             raise not_found()
-        unit = as_uuid(body.unit_id) if body.unit_id else None
-        unit_row = None
-        if body.unit_id:
-            if unit is not None:
-                unit_row = conn.execute("select development_id from public.units where id = %s", (unit,)).fetchone()
-            if unit_row is None:
-                raise not_found()
-        dev = as_uuid(body.development_id) if body.development_id else None
-        if body.development_id and (
-            dev is None or not conn.execute("select 1 from public.developments where id = %s", (dev,)).fetchone()
-        ):
-            raise not_found()
-        # Both given: the unit must be one of the development's (contract), or the lead
-        # would show the unit and still be listed under another development.
-        if unit_row is not None and dev is not None and unit_row["development_id"] != dev:
-            raise ApiProblem(422, "La unidad no es de ese desarrollo", "invalid")
-        stage = as_uuid(body.stage_id) if body.stage_id else None
-        if body.stage_id and (
-            stage is None or not conn.execute("select 1 from public.stages where id = %s", (stage,)).fetchone()
-        ):
-            raise ApiProblem(422, "Etapa inválida", "invalid")
+        unit, unit_dev = _unit(conn, body.unit_id) if body.unit_id else (None, None)
+        dev = _development(conn, body.development_id) if body.development_id else None
+        if unit is not None:
+            _check_property(unit_dev, dev)
+        stage = _stage(conn, body.stage_id) if body.stage_id else None
         # An agent's lead is always theirs (the database ignores what they send), so only
         # an admin's choice is checked here.
         agent = as_uuid(body.assigned_agent_id) if body.assigned_agent_id else None
@@ -133,6 +148,76 @@ def create_lead(body: LeadInput, request: Request, caller: Caller = Depends(get_
         lead = get_lead(conn, lead_id)
     if lead is None:  # just inserted in this transaction: visible to its author
         raise RuntimeError("the new lead is not visible")
+    return lead
+
+
+NOT_YOURS = "Solo podés editar los leads que tenés asignados"
+
+
+@router.patch("/leads/{lead_id}", response_model=Lead, operation_id="updateLead")
+def update_lead(lead_id: str, body: LeadPatch, request: Request, caller: Caller = Depends(get_caller)) -> Lead:
+    """Etapa, operación, canal, inmueble o asesor. El asesor edita solo sus leads; reasignar es de admin."""
+    lid = as_uuid(lead_id)
+    if lid is None:
+        raise not_found()
+    changes = body.model_dump(exclude_unset=True)
+    admin = caller.org_role == "admin"  # anything else is treated as an agent (fails closed)
+    with _db(request).member_tx(caller) as conn:
+        # Every member reads every lead (RLS), so "not visible" is another organization: 404.
+        current = conn.execute(
+            "select unit_id, development_id, assigned_agent_id from public.leads where id = %s", (lid,)
+        ).fetchone()
+        if current is None:
+            raise not_found()
+        if not admin and current["assigned_agent_id"] != caller.user_id:
+            raise ApiProblem(403, NOT_YOURS, "forbidden")
+
+        values: dict[str, Any] = {}
+        if "assigned_agent_id" in changes:
+            raw = changes["assigned_agent_id"]
+            agent = as_uuid(raw) if raw is not None else None
+            if not admin:
+                # An agent may send their own lead's assignee unchanged (a whole form), never another.
+                if raw is None or agent != current["assigned_agent_id"]:
+                    raise ApiProblem(403, "Solo un admin puede reasignar leads", "forbidden")
+            elif raw is not None and agent is None:
+                raise ApiProblem(422, "Asesor inválido", "invalid")
+            values["assigned_agent_id"] = agent  # the database checks it is an active member (422)
+        if "stage_id" in changes:
+            values["stage_id"] = _stage(conn, changes["stage_id"])
+        for key in ("channel", "operation"):
+            if key in changes:
+                values[key] = changes[key]
+
+        # The property: check the values the lead ends up with, not only the ones sent.
+        unit, dev = current["unit_id"], current["development_id"]
+        unit_dev: uuid.UUID | None = None
+        if "unit_id" in changes:
+            unit, unit_dev = _unit(conn, changes["unit_id"]) if changes["unit_id"] is not None else (None, None)
+            values["unit_id"] = unit
+            if unit is not None and "development_id" not in changes:
+                dev = values["development_id"] = None  # the unit says where it is, as in the new-lead form
+        if "development_id" in changes:
+            dev = _development(conn, changes["development_id"]) if changes["development_id"] is not None else None
+            values["development_id"] = dev
+        if unit is not None and dev is not None:
+            if "unit_id" not in changes:
+                unit_dev = _unit(conn, str(unit))[1]
+            _check_property(unit_dev, dev)
+
+        if values:
+            assignments = sql.SQL(", ").join(
+                sql.SQL("{} = {}").format(sql.Identifier(col), sql.Placeholder(col)) for col in values
+            )
+            query = sql.SQL("update public.leads set {} where id = {} returning id").format(
+                assignments, sql.Placeholder("id")
+            )
+            if conn.execute(query, {**values, "id": lid}).fetchone() is None:
+                # Visible a moment ago, not editable now: reassigned to someone else meanwhile.
+                raise ApiProblem(403, NOT_YOURS, "forbidden")
+        lead = get_lead(conn, lid)
+    if lead is None:  # read in this same transaction
+        raise RuntimeError("the lead is not visible")
     return lead
 
 

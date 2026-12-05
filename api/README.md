@@ -11,7 +11,7 @@ Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Ho
 | `listClients`, `createClient` | `GET /api/v1/clients` (`q`, `phone`), `POST /api/v1/clients` |
 | `getClient`, `updateClient` | `GET`, `PATCH /api/v1/clients/{client_id}` |
 | `listLeads`, `createLead` | `GET /api/v1/leads` (filtros), `POST /api/v1/leads` |
-| `getLead` | `GET /api/v1/leads/{lead_id}` |
+| `getLead`, `updateLead` | `GET`, `PATCH /api/v1/leads/{lead_id}` |
 | (deploy) | `GET /health`, fuera del contrato |
 
 El resto del contrato llega con sus tareas; mientras tanto el front sigue con los mocks.
@@ -204,9 +204,10 @@ Lo que ya hace la base:
 - Registrar requiere el mismo permiso que editar el lead (admin o asesor asignado): RLS.
 - `details` se valida contra `fields` del tipo y se guarda limpio; `occurred_at` no puede ser
   futuro y un `null` es ahora (trigger, `23514` → 422).
-- `last_interaction_at` sube solo con cada interacción más reciente.
-- `PATCH /leads/{id}` con cambio de etapa inserta un `cambio_etapa` con `{from_stage_id, to_stage_id}`
-  en la misma transacción (trigger).
+- `last_interaction_at` sube solo con cada interacción más reciente (menos la reasignación).
+- `PATCH /leads/{id}` con cambio de etapa inserta un `cambio_etapa` con `{from_stage_id, to_stage_id}`,
+  y con cambio de asesor una `reasignacion` con `{from_agent, to_agent}` (`{id, name}` o `null`),
+  en la misma transacción (triggers).
 - Los tipos por defecto se crean en el alta (`app.create_organization()`), como las etapas.
 
 Lo que queda en la API:
