@@ -1,6 +1,9 @@
 """Configuration read from the environment: a wrong value fails at startup, naming the variable but never
 showing its value (the database URL carries the password)."""
 
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
 import pytest
 
 from crm_api.settings import ConfigurationError, Settings, get_settings
@@ -11,8 +14,11 @@ GOOD = {
 }
 
 
+SetEnv = Callable[..., None]
+
+
 @pytest.fixture
-def env(monkeypatch: pytest.MonkeyPatch, tmp_path: pytest.TempPathFactory):  # type: ignore[no-untyped-def]
+def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SetEnv]:
     monkeypatch.chdir(tmp_path)  # no api/.env in the way
     get_settings.cache_clear()
 
@@ -24,7 +30,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: pytest.TempPathFactory):  # t
     get_settings.cache_clear()
 
 
-def test_valid_settings_are_read_and_trimmed(env) -> None:  # type: ignore[no-untyped-def]
+def test_valid_settings_are_read_and_trimmed(env: SetEnv) -> None:
     env(SUPABASE_URL=GOOD["SUPABASE_URL"] + "\n", DATABASE_URL=" " + GOOD["DATABASE_URL"] + "\n")
     s = get_settings()
     assert s.database_url == GOOD["DATABASE_URL"]
@@ -47,7 +53,7 @@ def test_valid_settings_are_read_and_trimmed(env) -> None:  # type: ignore[no-un
         ("SUPABASE_URL", "ftp://x"),
     ],
 )
-def test_a_malformed_value_fails_naming_the_variable_without_its_value(env, variable: str, value: str) -> None:  # type: ignore[no-untyped-def]
+def test_a_malformed_value_fails_naming_the_variable_without_its_value(env: SetEnv, variable: str, value: str) -> None:
     env(**{**GOOD, variable: value})
     with pytest.raises(ConfigurationError) as e:
         get_settings()
@@ -59,7 +65,7 @@ def test_a_malformed_value_fails_naming_the_variable_without_its_value(env, vari
     assert e.value.__cause__ is None and e.value.__suppress_context__
 
 
-def test_a_missing_variable_fails_naming_it(env, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+def test_a_missing_variable_fails_naming_it(env: SetEnv, monkeypatch: pytest.MonkeyPatch) -> None:
     env(SUPABASE_URL=GOOD["SUPABASE_URL"])
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(ConfigurationError, match="DATABASE_URL"):

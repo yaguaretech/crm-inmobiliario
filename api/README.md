@@ -90,14 +90,29 @@ La Lambda va en la misma región que el proyecto de Supabase (`sa-east-1`, São 
 hace varias consultas, y con la base en otra región cada una cruza el continente.
 
 **Una vez:** guardar la URL de la base en Secrets Manager. Es la del **Transaction pooler** (panel de
-Supabase → Connect; usuario `postgres.<ref>`, host `…pooler.supabase.com`, puerto 6543), no la
-conexión directa, que en el plan gratuito es solo IPv6 y Lambda sale por IPv4. `read -s` no la
-muestra ni la deja en el historial:
+Supabase → Connect → Transaction pooler; usuario `postgres.<ref>`, host `…pooler.supabase.com`,
+puerto 6543), no la conexión directa, que en el plan gratuito es solo IPv6 y Lambda sale por IPv4.
 
-```bash
-read -s "URL?URL del pooler: " && aws secretsmanager create-secret --name crm-inmobiliario/database-url \
-  --secret-string "$URL" --profile yaguaretech --region sa-east-1; unset URL
-```
+1. Escribirla en un archivo que solo lee tu usuario, en un editor (ahí se ve lo que se pega).
+   Reemplazar `[YOUR-PASSWORD]` **con los corchetes incluidos** por la contraseña de la base:
+   ```bash
+   umask 077 && nano ~/dburl.txt
+   ```
+2. Cargarla y borrar el archivo (`put-secret-value` en lugar de `create-secret` si ya existe):
+   ```bash
+   aws secretsmanager create-secret --name crm-inmobiliario/database-url --secret-string file://$HOME/dburl.txt \
+     --profile yaguaretech --region sa-east-1 && shred -u ~/dburl.txt
+   ```
+3. Verificar, antes del deploy, que tenga la forma correcta (muestra usuario, host, puerto y el largo
+   de la contraseña, no la contraseña):
+   ```bash
+   aws secretsmanager get-secret-value --secret-id crm-inmobiliario/database-url --profile yaguaretech --region sa-east-1 \
+     --query SecretString --output text | python3 -c 'import sys; from urllib.parse import urlsplit; p = urlsplit(sys.stdin.read().strip()); print(p.username, p.hostname, p.port, len(p.password or ""), "caracteres de contraseña")'
+   ```
+   Tiene que mostrar `postgres.<ref> aws-0-sa-east-1.pooler.supabase.com 6543 N caracteres de contraseña`.
+
+Un campo oculto (`read -s`, el prompt de `sam deploy --guided`) no sirve para esto: si el pegado no
+entra, se guarda otra cosa (una tecla, la ruta de una captura) sin que se note.
 
 **Cada deploy:**
 
