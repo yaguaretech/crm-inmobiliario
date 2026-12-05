@@ -1,0 +1,50 @@
+# AWS SAM: the API as one Lambda behind an HTTP API (API Gateway v2). Steps in api/README.md → Deploy.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: CRM inmobiliario - API v1 (FastAPI)
+
+Parameters:
+  SupabaseUrl:
+    Type: String
+    Description: Supabase project URL (https://<ref>.supabase.co)
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+    Description: Postgres through the Supabase pooler in transaction mode (port 6543)
+  CorsOriginRegex:
+    Type: String
+    Default: "^https://[a-z0-9-]+\\.yaguaretech\\.net$"
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    # No CorsConfiguration: the app answers CORS itself (same rules locally and in AWS).
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      # src/ holds the crm_api package and the requirements.txt exported from uv.lock.
+      CodeUri: src/
+      Handler: crm_api.lambda_handler.handler
+      Runtime: python3.13
+      # Same architecture as the machine that builds, so pip picks the right psycopg wheels.
+      Architectures: [x86_64]
+      MemorySize: 512
+      Timeout: 15
+      Environment:
+        Variables:
+          SUPABASE_URL: !Ref SupabaseUrl
+          DATABASE_URL: !Ref DatabaseUrl
+          CORS_ORIGIN_REGEX: !Ref CorsOriginRegex
+      Events:
+        Proxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /{proxy+}
+            Method: ANY
+
+Outputs:
+  ApiUrl:
+    Description: Base URL; the front's NEXT_PUBLIC_API_URL is this plus /api/v1
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"

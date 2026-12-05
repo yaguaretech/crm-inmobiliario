@@ -1,13 +1,80 @@
 # API (FastAPI en AWS Lambda)
 
-Pendiente de implementar (Sprint 01, backend). Esta carpeta va a tener el servicio en Python.
+Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Hoy sirve la base
+(JWT de Supabase, contexto de organización, transacción por pedido, errores) y estas operaciones:
+
+| Operación | Ruta |
+|---|---|
+| `getPublicBranding` | `GET /api/v1/public/organizations/{slug}/branding` |
+| `getMe` | `GET /api/v1/me` |
+| (deploy) | `GET /health`, fuera del contrato |
+
+El resto del contrato llega con sus tareas; mientras tanto el front sigue con los mocks.
+
+## Estructura
+
+```text
+src/crm_api/
+  main.py            app, /api/v1, CORS, manejadores de errores
+  settings.py        SUPABASE_URL, DATABASE_URL, CORS_ORIGIN_REGEX (entorno o api/.env)
+  auth.py            valida el JWT con las claves públicas del proyecto (JWKS) y arma el Caller
+  db.py              member_tx / anon_tx: una transacción por pedido con el rol del usuario
+  errors.py          problem+json y la tabla de errores de Postgres (abajo)
+  schemas.py         modelos de respuesta (los del contrato)
+  routes/            una ruta por operación del contrato
+  lambda_handler.py  entrada de AWS Lambda (Mangum)
+tests/               pytest contra un Postgres temporal con las migraciones de ../supabase
+template.yaml        AWS SAM: Lambda + HTTP API
+```
+
+Para sumar una operación: la ruta en `routes/` con el `operation_id` del contrato, las consultas
+dentro de `with db.member_tx(caller) as conn:` (la RLS limita todo a la organización y el commit
+ocurre al cerrar el bloque, antes de responder) y tests que validen la respuesta con
+`assert_schema(..., "<Schema>")`. `tests/test_contract.py` falla si la ruta no está en el contrato.
+
+## Correr en local
+
+Necesita [uv](https://docs.astral.sh/uv/) y el Supabase local (`supabase start`, ver `../supabase/README.md`).
+
+```bash
+cd api
+cp .env.example .env            # URL del Supabase local y DB_URL de `supabase status`
+uv sync
+uv run uvicorn crm_api.main:create_app --factory --port 8000
+# http://localhost:8000/api/v1/docs
+```
+
+## Tests
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+uv run pytest                   # levanta un Postgres temporal (initdb/pg_ctl; PG_BIN si no está en el PATH)
+TEST_DATABASE_URL=postgres://…/vacia uv run pytest   # contra una base vacía (CI)
+```
+
+Los tokens de los tests son como los de Supabase (claims del hook real, firmados ES256) y los
+valida el mismo `JwksVerifier` de producción contra un JWKS servido en un puerto local. Corren en
+CI (`.github/workflows/api.yml`) con cada PR que toca `api/`, `supabase/` o el contrato.
+
+## Deploy (AWS SAM)
+
+Pendiente de correr: necesita el proyecto de Supabase en la nube y [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html).
+
+```bash
+cd api
+uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt
+sam build
+sam deploy --guided            # SupabaseUrl, DatabaseUrl (pooler, puerto 6543) y región
+```
+
+La salida `ApiUrl` + `/api/v1` es el `NEXT_PUBLIC_API_URL` del front.
 
 ## Qué tiene que cumplir
 1. **Contrato:** `../docs/api/openapi-v1.yaml` (rutas, payloads, errores `problem+json`).
    El front ya consume exactamente eso.
 2. **Reglas:** las de `../web/src/mocks/handlers.ts`, que es una implementación de referencia,
    y los casos de `../web/src/mocks/api.test.ts` (aislamiento, módulos, permisos, filtros).
-   Conviene portar esos casos a pytest con dos organizaciones de prueba.
+   Los de sesión ya están portados a pytest (`tests/test_session.py`); cada tarea porta los suyos.
 3. **Auth:** validar el JWT de Supabase; `org_id` y `org_role` desde los claims (`role` es de Supabase
    y vale `authenticated`). Nunca aceptar
    `org_id` del request. Sin token válido, 401; token válido sin `org_id` (sin membresía
@@ -36,8 +103,14 @@ El service role queda para el alta de organizaciones y tareas internas.
 | `42501` (RLS o trigger: reasignar siendo asesor, interacción en lead ajeno) | 403 `forbidden` |
 | Update/select sin filas por RLS | 404 si no existe para esa organización; 403 si el lead existe pero es de otro asesor |
 | `23503` (referencia a otra organización, o asesor dado de baja) | 422 `invalid` o 404, según el campo |
-| `23514` (validación de `details`, fecha futura, etc.) | 422 `invalid` con el mensaje |
+| `23514` (validación de `details`, fecha futura, etc.) | 422 `invalid` |
 | `P0002` en funciones de módulo | 404 `not_found` |
+| Sin conexión a la base o al JWKS | 503 `unavailable` (no 401: no es culpa del usuario) |
+| Cualquier otro | 500 `internal`, el detalle solo en el log |
+
+El título muestra el mensaje de la base solo cuando viene de un `RAISE` de nuestras funciones
+(están escritos en español para eso); los de constraints y RLS nombran tablas, así que llevan
+un título genérico (`errors.py`).
 
 ## Para conectar el front
 Definir `NEXT_PUBLIC_API_URL` (p. ej. `https://api.yaguaretech.net/api/v1`) en Amplify;

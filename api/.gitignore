@@ -1,0 +1,10 @@
+# Python environment and tool caches
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# AWS SAM build output and the requirements file it is fed (generated from uv.lock)
+.aws-sam/
+requirements.txt
