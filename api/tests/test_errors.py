@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from crm_api.auth import Caller, get_caller
 from crm_api.db import Database
+from crm_api.errors import ApiProblem
 from crm_api.main import create_app
 from crm_api.settings import Settings
 
@@ -147,6 +148,6 @@ class TestOtherErrors:
     def test_a_caller_without_organization_does_not_touch_the_database(self, settings: Settings) -> None:
         db = Database("postgresql://nobody@127.0.0.1:9/none")  # any connection attempt would fail
         caller = Caller(user_id=uuid.uuid4(), email=None, org_id=None, org_role=None, claims={})
-        with pytest.raises(Exception) as e, db.member_tx(caller):
+        with pytest.raises(ApiProblem) as e, db.member_tx(caller):
             pass
-        assert getattr(e.value, "code", None) == "no_membership"
+        assert e.value.code == "no_membership"

@@ -28,10 +28,11 @@ def create_app(
 
     app = FastAPI(
         title="CRM inmobiliario — API v1",
-        version="0.2.0",
+        version="0.2.1",
         lifespan=lifespan,
-        openapi_url=PREFIX + "/openapi.json",
-        docs_url=PREFIX + "/docs",
+        # The contract lives in the repo; production does not publish the route list.
+        openapi_url=PREFIX + "/openapi.json" if settings.expose_docs else None,
+        docs_url=PREFIX + "/docs" if settings.expose_docs else None,
         redoc_url=None,
     )
     app.state.settings = settings

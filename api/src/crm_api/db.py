@@ -43,7 +43,8 @@ class Database:
                 max_size=self._max_size,
                 kwargs=kwargs,
                 check=ConnectionPool.check_connection,
-                timeout=10,
+                # With the 5 s of the JWKS fetch, still under the Lambda timeout (template.yaml).
+                timeout=5,
                 open=True,
             )
         return self._pool

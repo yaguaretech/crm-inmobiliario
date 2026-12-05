@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     # Only when the API reaches Supabase by another name than the one in the tokens' `iss`
     # (e.g. the Lambda emulator inside Docker). Empty: <SUPABASE_URL>/auth/v1.
     jwt_issuer: str = ""
+    # Interactive docs and the generated OpenAPI under /api/v1. Off in AWS; on for local development.
+    expose_docs: bool = False
 
     @property
     def auth_url(self) -> str:

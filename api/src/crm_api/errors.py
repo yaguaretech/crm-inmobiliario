@@ -111,7 +111,9 @@ def install(app: FastAPI) -> None:
             return problem_response(not_found())
         if e.status_code == 405:
             return problem_response(ApiProblem(405, "Método no permitido", "method_not_allowed"))
-        return problem_response(ApiProblem(e.status_code, "No pudimos procesar el pedido", "error"))
+        # Any other status Starlette raises: keep it, with a code of the contract's stable list.
+        code = "internal" if e.status_code >= 500 else "invalid"
+        return problem_response(ApiProblem(e.status_code, "No pudimos procesar el pedido", code))
 
     @app.exception_handler(psycopg.Error)
     async def _database(request: Request, e: psycopg.Error) -> JSONResponse:

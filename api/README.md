@@ -16,7 +16,7 @@ El resto del contrato llega con sus tareas; mientras tanto el front sigue con lo
 ```text
 src/crm_api/
   main.py            app, /api/v1, CORS, manejadores de errores
-  settings.py        SUPABASE_URL, DATABASE_URL, CORS_ORIGIN_REGEX, JWT_ISSUER (entorno o api/.env)
+  settings.py        SUPABASE_URL, DATABASE_URL, CORS_ORIGIN_REGEX, JWT_ISSUER, EXPOSE_DOCS (entorno o api/.env)
   auth.py            valida el JWT con las claves públicas del proyecto (JWKS) y arma el Caller
   db.py              member_tx / anon_tx: una transacción por pedido con el rol del usuario
   errors.py          problem+json y la tabla de errores de Postgres (abajo)
@@ -41,7 +41,7 @@ cd api
 cp .env.example .env            # URL del Supabase local y DB_URL de `supabase status`
 uv sync
 uv run uvicorn crm_api.main:create_app --factory --port 8000
-# http://localhost:8000/api/v1/docs
+# http://localhost:8000/api/v1/docs (con EXPOSE_DOCS=true, como en .env.example)
 ```
 
 ## Tests

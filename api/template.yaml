@@ -34,6 +34,7 @@ Resources:
       # Same architecture as the machine that builds, so pip picks the right psycopg wheels.
       Architectures: [x86_64]
       MemorySize: 512
+      # Above the worst case of a request: 5 s fetching the JWKS + 5 s waiting for a DB connection.
       Timeout: 15
       Environment:
         Variables:
