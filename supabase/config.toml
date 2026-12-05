@@ -21,7 +21,8 @@ jwt_expiry = 3600
 enable_signup = false
 
 [auth.email]
-enable_signup = false
+# The email provider itself (magic link). Sign-ups stay closed by [auth] enable_signup.
+enabled = true
 enable_confirmations = false
 # The link lasts one hour (the login screen says so).
 otp_expiry = 3600

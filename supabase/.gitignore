@@ -1,0 +1,4 @@
+# Supabase CLI working files (cache, linked project ref, local branches) and local secrets.
+.branches
+.temp
+.env*
