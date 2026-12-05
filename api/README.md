@@ -123,7 +123,10 @@ sam deploy --profile yaguaretech     # la primera vez: --guided (stack crm-inmob
 ```
 
 CloudFormation lee el secreto en cada deploy (`DATABASE_URL` en `template.yaml`); nada de la
-contraseña queda en `samconfig.toml` ni en el repo. Si cambiás el secreto (otra contraseña),
+contraseña queda en `samconfig.toml` ni en el repo. Pero el valor resuelto queda en la variable de entorno `DATABASE_URL` de la
+Lambda, en texto plano: quien pueda leer su configuración en AWS (`lambda:GetFunctionConfiguration`)
+ve la cadena con la contraseña. Hoy es aceptable porque solo una persona tiene acceso a la cuenta; si
+se suma gente con permisos acotados, leer el secreto al arrancar con un permiso solo para ese secreto. Si cambiás el secreto (otra contraseña),
 CloudFormation no lo nota solo: deployá con `--parameter-overrides DatabaseUrlVersion=<otro valor>`.
 
 Una variable mal cargada (`DATABASE_URL` que no es una URL de Postgres, `SUPABASE_URL` sin
