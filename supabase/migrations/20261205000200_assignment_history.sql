@@ -1,7 +1,8 @@
 -- A lead's reassignment is logged in its history, like a stage change: a system interaction
 -- «Cambio de asesor» (fields = 'assignment') written by a trigger in the same transaction.
 -- details = {"from_agent": {"id", "name"} | null, "to_agent": {"id", "name"} | null}: the name is
--- kept so the history still names someone who later left the agency (they leave /agents).
+-- kept so the history still names someone who later left the agency (they leave /agents); it is
+-- null only when the agent's user was deleted (see app.agent_ref).
 -- It does not move leads.last_interaction_at: reassigning is not contact with the client.
 
 alter table public.interaction_types drop constraint interaction_types_fields_check;
@@ -141,16 +142,24 @@ begin
 end
 $$;
 
+-- {id, name} of an agent, or null when there is none. The id is always kept: when the agent's
+-- user is deleted, the foreign key sets assigned_agent_id to null (this trigger runs) after
+-- their profile is already gone, so the name is null but the history still says someone had it.
+create function app.agent_ref(p_user uuid) returns jsonb
+language sql stable set search_path = ''
+as $$
+  select case when p_user is null then null
+         else jsonb_build_object('id', p_user, 'name', (select p.full_name from public.profiles p where p.id = p_user)) end
+$$;
+revoke execute on function app.agent_ref(uuid) from public, anon, authenticated;
+
 create function app.leads_log_assignment() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
   insert into public.interactions (org_id, lead_id, type_id, body, details, author_id, occurred_at)
   select new.org_id, new.id, t.id, null,
-         jsonb_build_object(
-           'from_agent', (select jsonb_build_object('id', p.id, 'name', p.full_name) from public.profiles p where p.id = old.assigned_agent_id),
-           'to_agent', (select jsonb_build_object('id', p.id, 'name', p.full_name) from public.profiles p where p.id = new.assigned_agent_id)
-         ),
+         jsonb_build_object('from_agent', app.agent_ref(old.assigned_agent_id), 'to_agent', app.agent_ref(new.assigned_agent_id)),
          auth.uid(), now()
   from public.interaction_types t
   where t.org_id = new.org_id and t.key = 'reasignacion';

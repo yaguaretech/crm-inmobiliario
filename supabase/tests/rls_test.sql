@@ -305,4 +305,17 @@ set role authenticated;
 select t.ok((select count(*) from leads) = 0, 'an org_id claim without membership gives nothing');
 reset role;
 
+-- ───────── deleting an assigned agent's user ─────────
+
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000a4', 'agent3@a.test');
+select app.add_member(current_setting('t.org_a')::uuid, '00000000-0000-0000-0000-0000000000a4', 'agent', 'Agente Tres', 'agent3@a.test');
+insert into leads (id, org_id, client_id, channel, operation, assigned_agent_id) values
+  ('40000000-0000-0000-0000-0000000000a4', current_setting('t.org_a')::uuid, '30000000-0000-0000-0000-00000000000a', 'web', 'compra', '00000000-0000-0000-0000-0000000000a4');
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000a4';
+select t.ok((select assigned_agent_id is null from leads where id = '40000000-0000-0000-0000-0000000000a4'), 'deleting an agent''s user leaves their leads unassigned');
+select t.ok((select i.details = '{"from_agent": {"id": "00000000-0000-0000-0000-0000000000a4", "name": null}, "to_agent": null}'::jsonb
+             from interactions i join interaction_types t on t.id = i.type_id
+             where i.lead_id = '40000000-0000-0000-0000-0000000000a4' and t.key = 'reasignacion'),
+  'the history keeps the id of the deleted agent (their name is gone)');
+
 \echo 'all RLS tests passed'

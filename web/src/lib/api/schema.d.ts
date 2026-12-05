@@ -519,7 +519,8 @@ export interface components {
          * @description Qué guarda `details`: `none` nada; `amount` {amount, currency}; `financing` {plan_name?, down_payment,
          *     installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id} (solo la API);
          *     `assignment` {from_agent, to_agent}, cada uno {id, name} o null si el lead estaba o quedó sin asignar
-         *     (solo la API, al reasignar; guarda el nombre para nombrar a quien ya no está en la inmobiliaria).
+         *     (solo la API, al reasignar; guarda el nombre para nombrar a quien ya no está en la inmobiliaria;
+         *     `name` es null si se borró el usuario del asesor).
          *
          * @enum {string}
          */

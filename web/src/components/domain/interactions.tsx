@@ -22,9 +22,13 @@ const ICON: Record<string, IconName> = {
 const iconFor = (key: string): IconName => ICON[key] ?? "note";
 
 /** An agent in a reassignment entry: {id, name} or null (unassigned). The name is stored with the
- *  entry so someone who later left the agency (and is no longer in /agents) is still named. */
-export const agentName = (ref: unknown): string =>
-  ref && typeof ref === "object" && typeof (ref as { name?: unknown }).name === "string" ? (ref as { name: string }).name : "sin asignar";
+ *  entry so someone who later left the agency (and is no longer in /agents) is still named; it is
+ *  null when their user was deleted. */
+export function agentName(ref: unknown): string {
+  if (!ref || typeof ref !== "object") return "sin asignar";
+  const name = (ref as { name?: unknown }).name;
+  return typeof name === "string" && name.trim() ? name : "un asesor que ya no está";
+}
 
 const CURRENCIES = ["USD", "PYG", "ARS"] as const;
 const PLACEHOLDER: Record<string, string> = {

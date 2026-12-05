@@ -221,11 +221,11 @@ function logInteraction(lead: LeadRecord, type_key: string, fields: Omit<Interac
   return row;
 }
 
-/** {id, name} of an agent for the reassignment history (kept even after they leave). */
-const agentRef = (id: string | null) => {
-  const u = id ? db().users.find((x) => x.id === id) : undefined;
-  return u ? { id: u.id, name: u.name } : null;
-};
+/** {id, name} of an agent for the reassignment history (kept even after they leave; name null if the user is gone), like app.agent_ref. */
+const agentRef = (id: string | null) => (id ? { id, name: db().users.find((x) => x.id === id)?.name ?? null } : null);
+
+/** A blank id means none, as in the API (`""` would slip past filters that look for null). */
+const blankToNull = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() || null);
 
 /** An active member of the organization (same rule as the leads trigger in the database). */
 const isAssignable = (org_id: string, user_id: string) => db().users.some((u) => u.id === user_id && u.org_id === org_id && u.active !== false);
@@ -392,7 +392,8 @@ export const handlers = [
   http.post(
     `${API}/leads`,
     authed(async ({ request, ctx }) => {
-      const body = (await request.json()) as LeadInput;
+      const raw = (await request.json()) as LeadInput;
+      const body: LeadInput = { ...raw, unit_id: blankToNull(raw.unit_id), development_id: blankToNull(raw.development_id), stage_id: blankToNull(raw.stage_id), assigned_agent_id: blankToNull(raw.assigned_agent_id) };
       const org = ctx.org.id;
       if (!db().clients.some((c) => c.id === body.client_id && c.org_id === org)) return notFound();
       if (!validChannel.has(body.channel) || !validOperation.has(body.operation)) return problem(422, "Canal u operación inválidos", "invalid");
@@ -434,7 +435,9 @@ export const handlers = [
       const org = ctx.org.id;
       const l = db().leads.find((x) => x.id === params.id && x.org_id === org);
       if (!l) return notFound();
-      const body = (await request.json()) as LeadPatch;
+      const raw = (await request.json()) as LeadPatch;
+      const body: LeadPatch = { ...raw, unit_id: blankToNull(raw.unit_id), development_id: blankToNull(raw.development_id), assigned_agent_id: blankToNull(raw.assigned_agent_id) };
+      for (const key of ["unit_id", "development_id", "assigned_agent_id"] as const) if (body[key] === undefined) delete body[key];
       const isAdmin = ctx.user.role === "admin";
       if (!isAdmin && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés editar los leads que tenés asignados", "forbidden");
       if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== l.assigned_agent_id) {

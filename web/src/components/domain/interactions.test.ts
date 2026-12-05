@@ -7,7 +7,8 @@ describe("agentName", () => {
     expect(agentName({ id: "usr-1", name: "Ana Sosa" })).toBe("Ana Sosa");
     expect(agentName(null)).toBe("sin asignar");
     expect(agentName(undefined)).toBe("sin asignar");
-    expect(agentName({ id: "usr-1" })).toBe("sin asignar"); // malformed details never break the timeline
+    expect(agentName({ id: "usr-1", name: null })).toBe("un asesor que ya no está"); // their user was deleted
+    expect(agentName({ id: "usr-1" })).toBe("un asesor que ya no está"); // malformed details never break the timeline
     expect(agentName("usr-1")).toBe("sin asignar");
   });
 });

@@ -199,6 +199,17 @@ describe("permisos sobre leads", () => {
     expect((await call(SOLARI_AGENT, "PATCH", `/leads/${mine.id}`, { development_id: inDev.development_id })).status).toBe(200);
   });
 
+  it("un id en blanco es ninguno, como en la API", async () => {
+    const mine = await leadOf(SOLARI_AGENT);
+    const r = await call<Lead>(SOLARI_ADMIN, "PATCH", `/leads/${mine.id}`, { unit_id: "", development_id: " ", assigned_agent_id: "" });
+    expect([r.status, r.data.property, r.data.assigned_agent]).toEqual([200, null, null]);
+    expect((await call<Lead[]>(SOLARI_ADMIN, "GET", "/leads?agent_id=none")).data.map((l) => l.id)).toContain(mine.id);
+
+    const client = (await call<ClientSummary[]>(SOLARI_ADMIN, "GET", "/clients")).data[0];
+    const created = await call<Lead>(SOLARI_ADMIN, "POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", unit_id: "", stage_id: "", assigned_agent_id: "" });
+    expect([created.status, created.data.property, created.data.assigned_agent, created.data.stage_id]).toEqual([201, null, null, "org-solari:st-new"]);
+  });
+
   it("a alguien dado de baja no se le asignan leads nuevos, pero conserva los que tenía", async () => {
     const theirs = await leadOf(SOLARI_OTHER_AGENT);
     db().users.find((u) => u.id === SOLARI_OTHER_AGENT)!.active = false;
