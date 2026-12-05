@@ -187,7 +187,8 @@ está como tabla en `db.py`, con un test por fila (`TestTimeBudget`).
 
 ## Para conectar el front
 Definir `NEXT_PUBLIC_API_URL` (p. ej. `https://api.yaguaretech.net/api/v1`) en Amplify;
-con eso el front deja de usar los mocks. CORS para `*.yaguaretech.net`.
+con eso el front deja de usar los mocks. CORS: los hosts exactos de `CorsOriginRegex` en `template.yaml`
+(ver Subir a AWS).
 
 ## Interacciones
 Contrato en el tag `interacciones` del OpenAPI; casos en `describe("interacciones")` de
