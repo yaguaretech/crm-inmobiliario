@@ -10,7 +10,7 @@ from ..auth import Caller, get_caller
 from ..db import Conn, Database
 from ..errors import ApiProblem, not_found
 from ..leads_sql import SELECT as LEAD_SELECT
-from ..leads_sql import as_uuid, digits, like_pattern, query_text, to_lead
+from ..leads_sql import as_uuid, digits, like_pattern, phone_fragment, query_text, to_lead
 from ..schemas import MAX_PHONE, MAX_SEARCH, Client, ClientDetail, ClientInput, ClientPatch, ClientSummary
 
 router = APIRouter(tags=["clientes"])
@@ -35,15 +35,32 @@ def _db(request: Request) -> Database:
     return db
 
 
-def _write_or_duplicate(conn: Conn, phone: str, write: Callable[[], dict[str, Any] | None]) -> dict[str, Any] | None:
-    """Runs the write in a savepoint; the phone unique per organization becomes 409 with the existing client's id."""
+def _write_or_duplicate(
+    conn: Conn, phone: str | None, write: Callable[[], dict[str, Any] | None], client_id: uuid.UUID | None = None
+) -> dict[str, Any] | None:
+    """Runs the write in a savepoint; the phone unique per organization becomes 409 with the existing client's id.
+
+    `phone` is the one sent; None on an edit that does not send it, where the trigger still recomputes
+    the stored phone (a client left with its old number by app.set_phone_country): then the stored one
+    is compared. `client_id` (an edit) is never its own duplicate.
+    """
     try:
         with conn.transaction():
             return write()
     except psycopg.errors.UniqueViolation as e:
         if e.diag.constraint_name != "clients_org_phone_key":
             raise
-    dup = conn.execute("select id, name from public.clients where phone_normalized = %s", (digits(phone),)).fetchone()
+    if phone is None and client_id is not None:
+        stored = conn.execute("select phone from public.clients where id = %s", (client_id,)).fetchone()
+        phone = stored["phone"] if stored else None
+    # The same rule as the column (app.normalize_phone with the agency's country).
+    dup = conn.execute(
+        """
+        select id, name from public.clients
+        where phone_normalized = app.normalize_org_phone(%s) and id is distinct from %s
+        """,
+        (phone, client_id),
+    ).fetchone()
     name = f": {dup['name']}" if dup else ""
     raise ApiProblem(
         409, f"Ya existe un cliente con ese teléfono{name}", "duplicate_phone", detail=str(dup["id"]) if dup else None
@@ -58,20 +75,21 @@ def list_clients(
     text = query_text(q, "q", "Búsqueda", MAX_SEARCH)  # blank: no search
     # An exact lookup: absent is no filter, but present without digits (blank included)
     # matches nothing; the new-lead form takes the first row as the existing client.
-    exact = None if phone is None else digits(query_text(phone, "phone", "Teléfono", MAX_PHONE) or "")
+    exact = None if phone is None else query_text(phone, "phone", "Teléfono", MAX_PHONE) or ""
     where: list[sql.Composable] = []
     params: list[Any] = []
     if exact is not None:
-        if not exact:
+        if not digits(exact):
             return []
-        where.append(sql.SQL("c.phone_normalized = %s"))
+        # Normalized like the column: "0982 000 222" finds "+595 982 000 222" in a Paraguayan agency.
+        where.append(sql.SQL("c.phone_normalized = app.normalize_org_phone(%s)"))
         params.append(exact)
     if text:
         cond = [sql.SQL("c.name ilike %s"), sql.SQL("c.email ilike %s")]
         params += [like_pattern(text), like_pattern(text)]
-        if digits(text):
+        if phone_fragment(text):
             cond.append(sql.SQL("c.phone_normalized like %s"))
-            params.append(like_pattern(digits(text)))
+            params.append(like_pattern(phone_fragment(text)))
         where.append(sql.SQL("({})").format(sql.SQL(" or ").join(cond)))
     query = sql.SQL("{} {} group by c.id order by last_activity_at desc nulls last, c.created_at desc").format(
         SUMMARY, sql.SQL("where {}").format(sql.SQL(" and ").join(where)) if where else sql.SQL("")
@@ -130,7 +148,7 @@ def update_client(client_id: str, body: ClientPatch, request: Request, caller: C
                 assignments, sql.Placeholder("id"), CLIENT_COLUMNS
             )
             row = _write_or_duplicate(
-                conn, changes.get("phone", ""), lambda: conn.execute(query, {**changes, "id": cid}).fetchone()
+                conn, changes.get("phone"), lambda: conn.execute(query, {**changes, "id": cid}).fetchone(), cid
             )
         if row is None:
             raise not_found()

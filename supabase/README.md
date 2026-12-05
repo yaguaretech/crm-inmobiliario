@@ -13,6 +13,8 @@ del JWT y alta de organizaciones. Ver `../docs/adr/001-multi-tenant.md`.
 | `…0400_module_aguavista.sql` | `aguavista_lots` (tabla del módulo) y `aguavista_set_lot_status()`. |
 | `…0500_storage_and_onboarding.sql` | Bucket `org-files` con carpeta por organización, `app.create_organization()` y `app.add_member()`. |
 | `20261205000100_assign_active_members.sql` | Solo se asignan leads a miembros activos (`app.check_assignable()`). |
+| `20261205000200_assignment_history.sql` | Tipo de interacción `reasignacion`: cada cambio de asesor queda en el historial (trigger). |
+| `20261205000300_phone_e164.sql` | `organizations.phone_country` y teléfonos de clientes comparados en E.164 con ese país (`app.normalize_phone()`, `app.set_phone_country()`). |
 
 ## Reglas que aplica la base
 
@@ -72,7 +74,7 @@ supabase status           # para verlos de nuevo
 1. Organización y usuario de prueba: en Studio (http://localhost:54323), Authentication →
    Add user con un email de la demo (p. ej. `carlos@solari.demo`), y en el SQL Editor:
    ```sql
-   select app.create_organization('solari', 'Solari Bienes Raíces', '{"display_name": "Solari", "primary": "#FFD500", "primary_ink": "#000000"}');
+   select app.create_organization('solari', 'Solari Bienes Raíces', '{"display_name": "Solari", "primary": "#FFD500", "primary_ink": "#000000"}', '595');
    select app.add_member((select id from organizations where slug = 'solari'),
                          (select id from auth.users where email = 'carlos@solari.demo'),
                          'agent', 'Carlos Ríos', 'carlos@solari.demo');
@@ -134,7 +136,12 @@ muestra «no tiene acceso»).
 ## Alta de una inmobiliaria (sin deploy)
 
 ```sql
-select app.create_organization('slug', 'Nombre', '{"display_name": "…", "primary": "#…", "primary_ink": "#…"}');
+-- el 4.º dato es el prefijo del país sin "+" ('595' Paraguay): los teléfonos de sus clientes se
+-- comparan en E.164 con ese país (0982 000 222 = +595 982 000 222). Sin país, solo los dígitos.
+select app.create_organization('slug', 'Nombre', '{"display_name": "…", "primary": "#…", "primary_ink": "#…"}', '595');
+-- a una inmobiliaria que ya tiene clientes, el país se le carga así (lista los que quedarían
+-- duplicados, para unirlos a mano):
+--   select * from app.set_phone_country('<org_id>', '595');
 -- invitar al primer admin por magic link (Auth) y después:
 select app.add_member('<org_id>', '<id del usuario en auth.users>', 'admin', 'Nombre', 'email');
 -- módulos opcionales, apagados por defecto:

@@ -110,6 +110,26 @@ describe("aislamiento entre organizaciones", () => {
   });
 });
 
+describe("teléfono normalizado con el país de la inmobiliaria", () => {
+  it("en Solari (Paraguay) la forma local de un número existente es un duplicado y se encuentra igual", async () => {
+    const existing = await call<{ id: string }>(SOLARI_AGENT, "POST", "/clients", { name: "Forma internacional", phone: "+595 986 123 456" });
+    const local = await call<{ code: string; detail: string }>(SOLARI_AGENT, "POST", "/clients", { name: "Forma local", phone: "0986 123 456" });
+    expect([local.status, local.data.code, local.data.detail]).toEqual([409, "duplicate_phone", existing.data.id]);
+    for (const phone of ["0986 123 456", "986123456", "595986123456"]) {
+      const found = await call<ClientSummary[]>(SOLARI_AGENT, "GET", `/clients?phone=${encodeURIComponent(phone)}`);
+      expect(found.data.map((c) => c.id)).toEqual([existing.data.id]);
+    }
+    const searched = await call<ClientSummary[]>(SOLARI_AGENT, "GET", `/clients?q=${encodeURIComponent("0986 123")}`);
+    expect(searched.data.map((c) => c.id)).toContain(existing.data.id);
+  });
+
+  it("en Río Claro (Argentina) se comparan solo los dígitos, como antes", async () => {
+    await call(RC_ADMIN, "POST", "/clients", { name: "Con prefijo", phone: "+54 376 488 0001" });
+    const local = await call(RC_ADMIN, "POST", "/clients", { name: "Sin prefijo", phone: "0376 488 0001" });
+    expect(local.status).toBe(201);
+  });
+});
+
 describe("módulo aguavista", () => {
   it("responde solo a la organización que lo tiene activo", async () => {
     const solari = await call<{ financing_plans: unknown[] }>(SOLARI_AGENT, "GET", "/modules/aguavista/plan");
