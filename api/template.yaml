@@ -1,0 +1,62 @@
+# AWS SAM: the API as one Lambda behind an HTTP API (API Gateway v2). Steps in api/README.md → Deploy.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: CRM inmobiliario - API v1 (FastAPI)
+
+Parameters:
+  SupabaseUrl:
+    Type: String
+    Description: Supabase project URL (https://<ref>.supabase.co)
+  DatabaseUrlSecret:
+    Type: String
+    Default: crm-inmobiliario/database-url
+    Description: Secrets Manager secret holding the Postgres URL (Supabase pooler, transaction mode, port 6543)
+  DatabaseUrlVersion:
+    Type: String
+    Default: "1"
+    Description: Change it to apply a new value of the secret (CloudFormation does not notice a secret change by itself)
+  CorsOriginRegex:
+    Type: String
+    Default: "^https://[a-z0-9-]+\\.yaguaretech\\.net$"
+  JwtIssuer:
+    Type: String
+    Default: ""
+    Description: Leave empty in AWS (the issuer is SupabaseUrl/auth/v1); set only for the local emulator
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    # No CorsConfiguration: the app answers CORS itself (same rules locally and in AWS).
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      # src/ holds the crm_api package and the requirements.txt exported from uv.lock.
+      CodeUri: src/
+      Handler: crm_api.lambda_handler.handler
+      Runtime: python3.13
+      # Same architecture as the machine that builds, so pip picks the right psycopg wheels.
+      Architectures: [x86_64]
+      MemorySize: 512
+      # Above the worst case of a request: 14 s (budget table in crm_api/db.py).
+      Timeout: 15
+      Environment:
+        Variables:
+          SUPABASE_URL: !Ref SupabaseUrl
+          # Resolved by CloudFormation at deploy time from Secrets Manager: no prompt, no password on disk.
+          DATABASE_URL: !Sub "{{resolve:secretsmanager:${DatabaseUrlSecret}}}"
+          DATABASE_URL_VERSION: !Ref DatabaseUrlVersion
+          CORS_ORIGIN_REGEX: !Ref CorsOriginRegex
+          JWT_ISSUER: !Ref JwtIssuer
+      Events:
+        Proxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /{proxy+}
+            Method: ANY
+
+Outputs:
+  ApiUrl:
+    Description: Base URL; the front's NEXT_PUBLIC_API_URL is this plus /api/v1
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"

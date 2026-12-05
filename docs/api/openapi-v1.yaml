@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.2.0
+  version: 0.2.1
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -19,7 +19,9 @@ info:
     `meta_inbox`, `public_lots`) se activan en `organization_modules`. Sus rutas responden
     **404** si la organización no tiene el módulo activo.
 
-    **Errores** en `application/problem+json` (`Problem`).
+    **Errores** en `application/problem+json` (`Problem`). Además de las respuestas de cada operación,
+    cualquier ruta puede responder **500** (`internal`, sin detalles), **503** (`unavailable`: sin base
+    de datos o sin poder validar el token; no es un problema de sesión) y **405** (`method_not_allowed`).
 
     Mientras la API no existe, el front responde este contrato con mocks (MSW) que
     aplican las mismas reglas; ver `web/src/mocks/`.
@@ -343,7 +345,7 @@ components:
         type: { type: string }
         title: { type: string, description: "Mensaje para mostrar al usuario, en español" }
         status: { type: integer }
-        code: { type: string, description: "Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone" }
+        code: { type: string, description: "Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone, method_not_allowed, internal, unavailable" }
         detail: { type: string }
 
     Role: { type: string, enum: [admin, agent], description: "superadmin (Yaguaretech) no usa esta API de cliente" }

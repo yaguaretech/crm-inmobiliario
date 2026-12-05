@@ -1,13 +1,146 @@
 # API (FastAPI en AWS Lambda)
 
-Pendiente de implementar (Sprint 01, backend). Esta carpeta va a tener el servicio en Python.
+Servicio en Python (FastAPI) sobre el contrato `../docs/api/openapi-v1.yaml`. Hoy sirve la base
+(JWT de Supabase, contexto de organización, transacción por pedido, errores) y estas operaciones:
+
+| Operación | Ruta |
+|---|---|
+| `getPublicBranding` | `GET /api/v1/public/organizations/{slug}/branding` |
+| `getMe` | `GET /api/v1/me` |
+| (deploy) | `GET /health`, fuera del contrato |
+
+El resto del contrato llega con sus tareas; mientras tanto el front sigue con los mocks.
+
+## Estructura
+
+```text
+src/crm_api/
+  main.py            app, /api/v1, CORS, manejadores de errores
+  settings.py        SUPABASE_URL, DATABASE_URL, CORS_ORIGIN_REGEX, JWT_ISSUER, EXPOSE_DOCS (entorno o api/.env)
+  auth.py            valida el JWT con las claves públicas del proyecto (JWKS) y arma el Caller
+  db.py              member_tx / anon_tx: una transacción por pedido con el rol del usuario
+  errors.py          problem+json y la tabla de errores de Postgres (abajo)
+  schemas.py         modelos de respuesta (los del contrato)
+  routes/            una ruta por operación del contrato
+  lambda_handler.py  entrada de AWS Lambda (Mangum)
+tests/               pytest contra un Postgres temporal con las migraciones de ../supabase
+template.yaml        AWS SAM: Lambda + HTTP API
+```
+
+Para sumar una operación: la ruta en `routes/` con el `operation_id` del contrato, las consultas
+dentro de `with db.member_tx(caller) as conn:` (la RLS limita todo a la organización y el commit
+ocurre al cerrar el bloque, antes de responder) y tests que validen la respuesta con
+`assert_schema(..., "<Schema>")`. `tests/test_contract.py` falla si la ruta no está en el contrato.
+
+## Correr en local
+
+Necesita [uv](https://docs.astral.sh/uv/) y el Supabase local (`supabase start`, ver `../supabase/README.md`).
+
+```bash
+cd api
+cp .env.example .env            # URL del Supabase local y DB_URL de `supabase status`
+uv sync
+uv run uvicorn crm_api.main:create_app --factory --port 8000
+# http://localhost:8000/api/v1/docs (con EXPOSE_DOCS=true, como en .env.example)
+```
+
+## Tests
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+uv run pytest                   # levanta un Postgres temporal (initdb/pg_ctl; PG_BIN si no está en el PATH)
+TEST_DATABASE_URL=postgres://…/vacia uv run pytest   # contra una base vacía (CI)
+```
+
+Los tokens de los tests son como los de Supabase (claims del hook real, firmados ES256) y los
+valida el mismo `JwksVerifier` de producción contra un JWKS servido en un puerto local. Corren en
+CI (`.github/workflows/api.yml`) con cada PR que toca `api/`, `supabase/` o el contrato.
+
+## Deploy (AWS SAM)
+
+Necesita [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html)
+(`uv tool install aws-sam-cli`) y Docker. `--use-container` arma el paquete en la imagen de build
+de Lambda (Python 3.13 y dependencias compiladas para su Linux), sin depender del Python local.
+
+```bash
+cd api
+uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt
+sam build --use-container
+```
+
+### Probar la Lambda en local
+
+Con el Supabase local corriendo, la Lambda se suma a su red de Docker (`127.0.0.1` dentro del
+contenedor no es tu máquina). `sam local` no resuelve el secreto de Secrets Manager, así que la URL
+de la base va en un archivo de variables (fuera del repo); `JwtIssuer` hace falta porque la API
+llega a Auth por el nombre del contenedor, pero los tokens dicen que los emitió `127.0.0.1:54321`:
+
+```bash
+cat > /tmp/sam-env.json <<'JSON'
+{"ApiFunction": {"DATABASE_URL": "postgresql://postgres:postgres@supabase_db_crm-inmobiliario:5432/postgres"}}
+JSON
+sam local start-api --port 3001 --docker-network supabase_network_crm-inmobiliario --env-vars /tmp/sam-env.json \
+  --parameter-overrides "SupabaseUrl=http://supabase_kong_crm-inmobiliario:8000 JwtIssuer=http://127.0.0.1:54321/auth/v1"
+# http://127.0.0.1:3001/health y /api/v1/me con un token del Supabase local
+```
+
+### Subir a AWS
+
+La Lambda va en la misma región que el proyecto de Supabase (`sa-east-1`, São Paulo): cada pedido
+hace varias consultas, y con la base en otra región cada una cruza el continente.
+
+**Una vez:** guardar la URL de la base en Secrets Manager. Es la del **Transaction pooler** (panel de
+Supabase → Connect → Transaction pooler; usuario `postgres.<ref>`, host `…pooler.supabase.com`,
+puerto 6543), no la conexión directa, que en el plan gratuito es solo IPv6 y Lambda sale por IPv4.
+
+1. Escribirla en un archivo que solo lee tu usuario, en un editor (ahí se ve lo que se pega).
+   Reemplazar `[YOUR-PASSWORD]` **con los corchetes incluidos** por la contraseña de la base:
+   ```bash
+   umask 077 && nano ~/dburl.txt
+   ```
+2. Cargarla y borrar el archivo (`put-secret-value` en lugar de `create-secret` si ya existe):
+   ```bash
+   aws secretsmanager create-secret --name crm-inmobiliario/database-url --secret-string file://$HOME/dburl.txt \
+     --profile yaguaretech --region sa-east-1 && shred -u ~/dburl.txt
+   ```
+3. Verificar, antes del deploy, que tenga la forma correcta (muestra usuario, host, puerto y el largo
+   de la contraseña, no la contraseña):
+   ```bash
+   aws secretsmanager get-secret-value --secret-id crm-inmobiliario/database-url --profile yaguaretech --region sa-east-1 \
+     --query SecretString --output text | python3 -c 'import sys; from urllib.parse import urlsplit; p = urlsplit(sys.stdin.read().strip()); print(p.username, p.hostname, p.port, len(p.password or ""), "caracteres de contraseña")'
+   ```
+   Tiene que mostrar `postgres.<ref> aws-0-sa-east-1.pooler.supabase.com 6543 N caracteres de contraseña`.
+
+Un campo oculto (`read -s`, el prompt de `sam deploy --guided`) no sirve para esto: si el pegado no
+entra, se guarda otra cosa (una tecla, la ruta de una captura) sin que se note.
+
+**Cada deploy:**
+
+```bash
+uv export --no-dev --no-hashes --no-emit-project -o src/requirements.txt
+sam build --use-container
+sam deploy --profile yaguaretech     # la primera vez: --guided (stack crm-inmobiliario-api, región sa-east-1)
+```
+
+CloudFormation lee el secreto en cada deploy (`DATABASE_URL` en `template.yaml`); nada de la
+contraseña queda en `samconfig.toml` ni en el repo. Pero el valor resuelto queda en la variable de entorno `DATABASE_URL` de la
+Lambda, en texto plano: quien pueda leer su configuración en AWS (`lambda:GetFunctionConfiguration`)
+ve la cadena con la contraseña. Hoy es aceptable porque solo una persona tiene acceso a la cuenta; si
+se suma gente con permisos acotados, leer el secreto al arrancar con un permiso solo para ese secreto. Si cambiás el secreto (otra contraseña),
+CloudFormation no lo nota solo: deployá con `--parameter-overrides DatabaseUrlVersion=<otro valor>`.
+
+Una variable mal cargada (`DATABASE_URL` que no es una URL de Postgres, `SUPABASE_URL` sin
+`https://`) hace fallar la Lambda al arrancar con `Invalid configuration: <VARIABLE>: …`, visible en
+los logs de CloudWatch, sin mostrar el valor.
+
+La salida `ApiUrl` + `/api/v1` es el `NEXT_PUBLIC_API_URL` del front.
 
 ## Qué tiene que cumplir
 1. **Contrato:** `../docs/api/openapi-v1.yaml` (rutas, payloads, errores `problem+json`).
    El front ya consume exactamente eso.
 2. **Reglas:** las de `../web/src/mocks/handlers.ts`, que es una implementación de referencia,
    y los casos de `../web/src/mocks/api.test.ts` (aislamiento, módulos, permisos, filtros).
-   Conviene portar esos casos a pytest con dos organizaciones de prueba.
+   Los de sesión ya están portados a pytest (`tests/test_session.py`); cada tarea porta los suyos.
 3. **Auth:** validar el JWT de Supabase; `org_id` y `org_role` desde los claims (`role` es de Supabase
    y vale `authenticated`). Nunca aceptar
    `org_id` del request. Sin token válido, 401; token válido sin `org_id` (sin membresía
@@ -36,8 +169,19 @@ El service role queda para el alta de organizaciones y tareas internas.
 | `42501` (RLS o trigger: reasignar siendo asesor, interacción en lead ajeno) | 403 `forbidden` |
 | Update/select sin filas por RLS | 404 si no existe para esa organización; 403 si el lead existe pero es de otro asesor |
 | `23503` (referencia a otra organización, o asesor dado de baja) | 422 `invalid` o 404, según el campo |
-| `23514` (validación de `details`, fecha futura, etc.) | 422 `invalid` con el mensaje |
+| `23514` (validación de `details`, fecha futura, etc.) | 422 `invalid` |
 | `P0002` en funciones de módulo | 404 `not_found` |
+| Sin conexión a la base o al JWKS, o `57014`/`55P03`/`25P04` (consulta de más de 4 s, lock de más de 3 s o transacción de más de 6 s) | 503 `unavailable` (no 401: no es culpa del usuario) |
+| Cualquier otro | 500 `internal`, el detalle solo en el log |
+
+El título muestra el mensaje de la base solo cuando viene de un `RAISE` de nuestras funciones
+(están escritos en español para eso); los de constraints y RLS nombran tablas, así que llevan
+un título genérico (`errors.py`).
+
+Cada transacción fija `statement_timeout`, `lock_timeout` y, en Postgres 17+, `transaction_timeout`
+(`db.py`): los límites que Supabase pone a `authenticated` y `anon` solo se aplican cuando esos roles
+hacen login, no con `SET ROLE`. El presupuesto de un pedido (14 s, debajo de los 15 s de la Lambda)
+está como tabla en `db.py`, con un test por fila (`TestTimeBudget`).
 
 ## Para conectar el front
 Definir `NEXT_PUBLIC_API_URL` (p. ej. `https://api.yaguaretech.net/api/v1`) en Amplify;

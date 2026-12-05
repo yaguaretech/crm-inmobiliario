@@ -341,7 +341,7 @@ export interface components {
             /** @description Mensaje para mostrar al usuario, en español */
             title: string;
             status: number;
-            /** @description Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone */
+            /** @description Código estable: unauthorized, no_membership, forbidden, not_found, invalid, duplicate_phone, method_not_allowed, internal, unavailable */
             code?: string;
             detail?: string;
         };
