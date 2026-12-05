@@ -4,6 +4,8 @@ internals, and a failure at commit time reaching the client.
 The routes under /api/v1/_test exist only in this test app: each one runs, as a member, the
 kind of statement that produces the error."""
 
+import socket
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -15,7 +17,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from crm_api.auth import Caller, get_caller
-from crm_api.db import Database
+from crm_api.db import TRANSACTION_TIMEOUT_SINCE, Database
 from crm_api.errors import ApiProblem
 from crm_api.main import create_app
 from crm_api.settings import Settings
@@ -38,6 +40,8 @@ STATEMENTS = {
     "deferred": "insert into public.t_deferred (x) values (1), (1)",
     "slow": "select pg_sleep(60)",
     "locked": "update public.t_deferred set x = x",
+    # Each one under the 4 s statement limit; together over the 6 s transaction limit.
+    "several_slow": ("select pg_sleep(3)", "select pg_sleep(3)", "select pg_sleep(3)"),
 }
 
 
@@ -52,8 +56,10 @@ def _router() -> APIRouter:
     @router.post("/sql/{name}")
     def run(name: str, request: Request, caller: Caller = Depends(get_caller)) -> dict[str, bool]:
         db: Database = request.app.state.db
+        statements = STATEMENTS[name]
         with db.member_tx(caller) as conn:
-            conn.execute(STATEMENTS[name].format(org_b=request.app.state.org_b))  # type: ignore[arg-type]
+            for statement in (statements,) if isinstance(statements, str) else statements:
+                conn.execute(statement.format(org_b=request.app.state.org_b))  # type: ignore[arg-type]
         return {"ok": True}
 
     @router.post("/boom")
@@ -127,19 +133,69 @@ class TestDatabaseErrors:
             assert conn.execute("select count(*) from public.t_deferred").fetchone() == (0,)
 
 
-class TestTimeLimits:
-    """Supabase limits `authenticated`/`anon` per role, but SET ROLE skips role settings: the API sets its own."""
+def _server_version(dsn: str) -> int:
+    with psycopg.connect(dsn) as conn:
+        return conn.info.server_version
 
-    def test_every_transaction_has_statement_and_lock_limits(self, settings: Settings, schema: str) -> None:
+
+class TestTimeBudget:
+    """One test per row of the budget table in crm_api/db.py. Supabase's per-role limits do not apply
+    after SET ROLE, so the API sets its own. Margins are wide (below the Lambda's 15 s, well above
+    each limit) so a slow machine does not make them flaky."""
+
+    def test_every_transaction_sets_its_limits(self, schema: str) -> None:
         db = Database(schema)
         try:
             with db.anon_tx() as conn:
                 row = conn.execute(
-                    "select current_setting('statement_timeout') as s, current_setting('lock_timeout') as l"
+                    "select current_setting('statement_timeout') as s, current_setting('lock_timeout') as l,"
+                    " current_setting('transaction_timeout', true) as t"
                 ).fetchone()
         finally:
             db.close()
-        assert row == {"s": "4s", "l": "3s"}
+        expected_tx = "6s" if _server_version(schema) >= TRANSACTION_TIMEOUT_SINCE else None
+        assert row == {"s": "4s", "l": "3s", "t": expected_tx}
+
+    def test_an_unanswered_key_set_fetch_is_503(self, settings: Settings, mint: Mint) -> None:
+        # A server that accepts the connection and never answers (worse than a refused one).
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        accepted: list[socket.socket] = []
+        threading.Thread(target=lambda: accepted.append(listener.accept()[0]), daemon=True).start()
+        hanging = settings.model_copy(update={"supabase_url": f"http://127.0.0.1:{listener.getsockname()[1]}"})
+        try:
+            app = create_app(settings=hanging, db=Database(settings.database_url))
+            with TestClient(app, raise_server_exceptions=False) as c:
+                started = time.monotonic()
+                assert_problem(c.get("/api/v1/me", headers=auth(mint(ADMIN_A))), 503, "unavailable")
+                assert time.monotonic() - started < 12
+        finally:
+            for s in accepted:
+                s.close()
+            listener.close()
+
+    def test_waiting_for_a_pooled_connection_is_503(self, settings: Settings, schema: str) -> None:
+        db = Database(schema, max_size=1)
+        app = create_app(settings=settings, db=db)
+        try:
+            with TestClient(app, raise_server_exceptions=False) as c, db.pool().connection():  # the only one, taken
+                started = time.monotonic()
+                assert_problem(c.get("/api/v1/public/organizations/alfa/branding"), 503, "unavailable")
+                assert time.monotonic() - started < 12
+        finally:
+            db.close()
+
+    def test_several_slow_statements_are_cut_by_the_transaction_limit(
+        self, client: TestClient, mint: Mint, schema: str
+    ) -> None:
+        if _server_version(schema) < TRANSACTION_TIMEOUT_SINCE:
+            pytest.skip("transaction_timeout needs Postgres 17 (CI runs this on its 17 job)")
+        started = time.monotonic()
+        assert_problem(_sql(client, mint(ADMIN_A), "several_slow"), 503, "unavailable")
+        assert time.monotonic() - started < 9  # the three 3 s statements would take 9 s
+        # The pool dropped the connection Postgres closed: the next request works.
+        assert client.get("/api/v1/public/organizations/alfa/branding").status_code == 200
 
     def test_a_slow_statement_is_cut_with_503_not_left_running(self, client: TestClient, mint: Mint) -> None:
         started = time.monotonic()

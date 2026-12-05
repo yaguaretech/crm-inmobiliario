@@ -22,13 +22,29 @@ from .errors import no_membership
 
 Conn = Connection[DictRow]
 
-# Time budget of a request, below the Lambda timeout (template.yaml, 15 s):
-# 5 s fetching the JWKS (auth.py) + 3 s waiting for a connection + 4 s per statement.
-POOL_WAIT_S = 3
-# Set per transaction: Supabase's own limits on `authenticated`/`anon` (8 s / 3 s) apply only
+# Time budget of one request, below the Lambda timeout (template.yaml, 15 s). Each row has a test
+# (tests/test_errors.py::TestTimeBudget):
+#
+# | Layer                         | Limit | Times per request              | Worst case |
+# |-------------------------------|-------|--------------------------------|------------|
+# | Fetch the JWKS (auth.py)      | 5 s   | 1 (no retry after a timeout)   | 5 s        |
+# | Wait for a pooled connection  | 3 s   | 1                              | 3 s        |
+# | Whole transaction (PG >= 17)  | 6 s   | 1                              | 6 s        |
+# | Each statement                | 4 s   | n, bounded by the transaction  | -          |
+# | Each lock wait                | 3 s   | n, bounded by the transaction  | -          |
+# | Total                         |       |                                | 14 s       |
+#
+# A per-statement limit alone does not bound a request that runs several statements (/me runs 6),
+# hence the transaction limit. Postgres < 17 has no transaction_timeout (only CI's lowest version):
+# there only the per-statement limits apply.
+#
+# Set on every transaction: Supabase's own limits on `authenticated`/`anon` (8 s / 3 s) apply only
 # when those roles log in, not after SET ROLE, so without these a query would have no limit.
+POOL_WAIT_S = 3
+TRANSACTION_TIMEOUT = "6s"
 STATEMENT_TIMEOUT = "4s"
 LOCK_TIMEOUT = "3s"
+TRANSACTION_TIMEOUT_SINCE = 170000  # server_version_num of Postgres 17
 
 
 class Database:
@@ -90,3 +106,6 @@ def _set_limits(conn: Conn) -> None:
         "select set_config('statement_timeout', %s, true), set_config('lock_timeout', %s, true)",
         (STATEMENT_TIMEOUT, LOCK_TIMEOUT),
     )
+    if conn.info.server_version >= TRANSACTION_TIMEOUT_SINCE:
+        # Past it, Postgres closes the connection (25P04): the request answers 503 and the pool drops it.
+        conn.execute("select set_config('transaction_timeout', %s, true)", (TRANSACTION_TIMEOUT,))

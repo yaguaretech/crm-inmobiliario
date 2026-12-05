@@ -34,7 +34,7 @@ Resources:
       # Same architecture as the machine that builds, so pip picks the right psycopg wheels.
       Architectures: [x86_64]
       MemorySize: 512
-      # Above the worst case of a request (crm_api/db.py): 5 s JWKS + 3 s waiting for a connection + 4 s per statement.
+      # Above the worst case of a request: 14 s (budget table in crm_api/db.py).
       Timeout: 15
       Environment:
         Variables:

@@ -14,13 +14,18 @@ permissions:
 jobs:
   api:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 15: lowest major Supabase runs (same as the RLS tests). 17: new projects; the only one
+        # with transaction_timeout, so the whole time budget is tested there.
+        postgres: ["15", "17"]
     defaults:
       run:
         working-directory: api
     services:
       postgres:
-        # Lowest major version Supabase runs today (same as the RLS tests).
-        image: postgres:15
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
