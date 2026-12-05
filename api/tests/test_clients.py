@@ -1,11 +1,15 @@
 """Clients: list and search, the phone unique per organization, the record with its leads, editing."""
 
+import itertools
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from .contract import assert_problem, assert_schema
 from .helpers import ADMIN_A, ADMIN_B, AGENT_A, Mint, auth
+
+_phones = itertools.count(1)
 
 
 def _list(client: TestClient, token: str, **params: str) -> list[dict[str, Any]]:
@@ -57,6 +61,17 @@ class TestList:
         assert [c["id"] for c in _list(client, mint(ADMIN_B), phone="+595 981 555 101")] == [crm["marcos_b"]]
         assert _list(client, mint(AGENT_A), phone="sin dígitos") == []
 
+    def test_a_search_or_phone_with_nul_or_too_long_is_422(self, client: TestClient, mint: Mint) -> None:
+        token = mint(ADMIN_A)
+        for params, title in (
+            ({"q": "a\u0000"}, "Búsqueda: tiene un carácter inválido"),
+            ({"q": "a" * 201}, "Búsqueda: hasta 200 caracteres"),
+            ({"phone": "0981\u0000"}, "Teléfono: tiene un carácter inválido"),
+            ({"phone": "9" * 31}, "Teléfono: hasta 30 caracteres"),
+        ):
+            r = client.get("/api/v1/clients", params=params, headers=auth(token))
+            assert assert_problem(r, 422, "invalid")["title"] == title
+
 
 class TestCreate:
     def test_creates_the_client(self, client: TestClient, mint: Mint) -> None:
@@ -96,6 +111,42 @@ class TestCreate:
             client.post("/api/v1/clients", json={"name": "Ana"}, headers=auth(token)), 422, "invalid"
         )
         assert missing["title"] == "Revisá los datos enviados"
+
+    @pytest.mark.parametrize(
+        ("field", "value", "title"),
+        [
+            ("name", "Ana\u0000", "Nombre: tiene un carácter inválido"),
+            ("name", "A" * 201, "Nombre: hasta 200 caracteres"),
+            ("phone", "0981\u0000700 003", "Teléfono: tiene un carácter inválido"),
+            ("phone", "".join(str(i) for i in range(1500))[:5000], "Teléfono: hasta 30 caracteres"),
+            ("email", "ana\u0000@rios.test", "Email: tiene un carácter inválido"),
+            ("email", "a" * 250 + "@x.py", "Email: hasta 254 caracteres"),
+            ("email", "no es mail", "Revisá el email"),
+            ("email", "ana@rios.test\n", None),  # a trailing newline is stripped, not an error
+            ("notes", "Llamó\u0000", "Notas: tiene un carácter inválido"),
+            ("notes", "n" * 5001, "Notas: hasta 5000 caracteres"),
+        ],
+    )
+    def test_nul_too_long_or_a_bad_email_is_422_with_a_message_for_the_user(
+        self, client: TestClient, mint: Mint, field: str, value: str, title: str | None
+    ) -> None:
+        body = {"name": "Ana Ríos", "phone": f"+595 972 {next(_phones):06d}", field: value}
+        r = client.post("/api/v1/clients", json=body, headers=auth(mint(AGENT_A)))
+        if title is None:
+            assert r.status_code == 201, r.text
+        else:
+            assert assert_problem(r, 422, "invalid")["title"] == title
+
+    def test_the_longest_accepted_values_are_saved(self, client: TestClient, mint: Mint) -> None:
+        body = {
+            "name": "N" * 200,
+            "phone": "+595 973 000 001" + " " * 14,
+            "email": "a" * 240 + "@rios.test.py",
+            "notes": "n" * 5000,
+        }
+        r = client.post("/api/v1/clients", json=body, headers=auth(mint(AGENT_A)))
+        assert r.status_code == 201, r.text
+        assert len(r.json()["email"]) == 253
 
 
 class TestGet:
@@ -138,6 +189,18 @@ class TestUpdate:
         assert_problem(
             client.patch(f"/api/v1/clients/{crm['no_leads']}", json={"name": None}, headers=auth(token)), 422, "invalid"
         )
+
+    def test_a_bad_email_or_too_long_notes_is_422(self, client: TestClient, mint: Mint, crm: dict[str, str]) -> None:
+        token = mint(AGENT_A)
+        url = f"/api/v1/clients/{crm['no_leads']}"
+        assert (
+            assert_problem(client.patch(url, json={"email": "sin-arroba"}, headers=auth(token)), 422, "invalid")[
+                "title"
+            ]
+            == "Revisá el email"
+        )
+        assert_problem(client.patch(url, json={"notes": "n" * 5001}, headers=auth(token)), 422, "invalid")
+        assert client.patch(url, json={"email": None}, headers=auth(token)).json()["email"] is None
 
     def test_another_organizations_client_is_404(self, client: TestClient, mint: Mint, crm: dict[str, str]) -> None:
         r = client.patch(f"/api/v1/clients/{crm['marcos_b']}", json={"notes": "x"}, headers=auth(mint(ADMIN_A)))

@@ -1,6 +1,8 @@
 """Response models: the schemas of docs/api/openapi-v1.yaml (the tests validate every answer against it)."""
 
+import re
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal
 
@@ -60,25 +62,66 @@ class UserInputError(ValueError):
     """A validation message written for the user (Spanish): the 422 handler shows it as the title."""
 
 
-def _clean_name(value: str) -> str:
+# Longest text accepted per field (contract maxLength). Postgres takes any length, but an
+# unbounded phone breaks the btree index of clients_org_phone_key (program_limit_exceeded).
+MAX_NAME = 200
+MAX_PHONE = 30
+MAX_EMAIL = 254
+MAX_TEXT = 5000
+MAX_SEARCH = 200
+
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+\Z")
+
+
+def clean_text(value: str, label: str, limit: int) -> str:
+    """Stripped text, without NUL (Postgres `text` rejects it) and at most `limit` characters."""
     value = value.strip()
+    if "\x00" in value:
+        raise UserInputError(f"{label}: tiene un carácter inválido")
+    if len(value) > limit:
+        raise UserInputError(f"{label}: hasta {limit} caracteres")
+    return value
+
+
+def _clean_name(value: str) -> str:
+    value = clean_text(value, "Nombre", MAX_NAME)
     if not value:
         raise UserInputError("Completá el nombre")
     return value
 
 
 def _clean_phone(value: str) -> str:
-    value = value.strip()
+    value = clean_text(value, "Teléfono", MAX_PHONE)
     if sum(ch.isdigit() for ch in value) < 6:
         raise UserInputError("Cargá un teléfono con característica (al menos 6 dígitos)")
     return value
 
 
-def _clean_optional(value: str | None) -> str | None:
+def _clean_email(value: str | None) -> str | None:
     if value is None:
         return None
-    value = value.strip()
-    return value or None
+    value = clean_text(value, "Email", MAX_EMAIL)
+    if not value:
+        return None
+    if not EMAIL.match(value):
+        raise UserInputError("Revisá el email")
+    return value
+
+
+def _optional_id(value: str | None) -> str | None:
+    """An id that may be blank (a form's empty select). The routes parse it: not a UUID is 404 or 422."""
+    if value is None:
+        return None
+    return value.strip() or None
+
+
+def _optional_text(label: str) -> Callable[[str | None], str | None]:
+    def clean(value: str | None) -> str | None:
+        if value is None:
+            return None
+        return clean_text(value, label, MAX_TEXT) or None
+
+    return clean
 
 
 # ───────── organization ─────────
@@ -111,7 +154,8 @@ class ClientInput(BaseModel):
 
     _name = field_validator("name")(_clean_name)
     _phone = field_validator("phone")(_clean_phone)
-    _optional = field_validator("email", "notes")(_clean_optional)
+    _email = field_validator("email")(_clean_email)
+    _notes = field_validator("notes")(_optional_text("Notas"))
 
 
 class ClientPatch(BaseModel):
@@ -134,7 +178,8 @@ class ClientPatch(BaseModel):
             raise UserInputError("Cargá un teléfono con característica (al menos 6 dígitos)")
         return _clean_phone(value)
 
-    _optional = field_validator("email", "notes")(_clean_optional)
+    _email = field_validator("email")(_clean_email)
+    _notes = field_validator("notes")(_optional_text("Notas"))
 
 
 class Client(BaseModel):
@@ -200,4 +245,5 @@ class LeadInput(BaseModel):
     created_via: CreatedVia = "formulario"
     note: str | None = None
 
-    _optional = field_validator("unit_id", "development_id", "stage_id", "assigned_agent_id", "note")(_clean_optional)
+    _ids = field_validator("unit_id", "development_id", "stage_id", "assigned_agent_id")(_optional_id)
+    _note = field_validator("note")(_optional_text("Nota"))

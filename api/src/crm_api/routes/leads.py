@@ -6,8 +6,8 @@ from psycopg import sql
 from ..auth import Caller, get_caller
 from ..db import Database
 from ..errors import ApiProblem, not_found
-from ..leads_sql import SELECT, as_uuid, digits, get_lead, like_pattern, to_lead
-from ..schemas import Channel, Lead, LeadInput
+from ..leads_sql import SELECT, as_uuid, digits, get_lead, like_pattern, query_text, to_lead
+from ..schemas import MAX_SEARCH, Channel, Lead, LeadInput
 from .clients import client_exists
 
 router = APIRouter(tags=["leads"])
@@ -30,6 +30,7 @@ def list_leads(
     caller: Caller = Depends(get_caller),
 ) -> list[Lead]:
     """Leads de la organización con filtros. Todos los asesores ven todos los leads."""
+    text = query_text(q, "q", "Búsqueda", MAX_SEARCH)
     where: list[sql.Composable] = []
     params: list[Any] = []
     # An id filter that is not a UUID cannot match anything.
@@ -59,8 +60,7 @@ def list_leads(
         # Leads on a unit of the development count as leads of the development.
         where.append(sql.SQL("(l.development_id = %s or u.development_id = %s)"))
         params += [parsed, parsed]
-    if q and q.strip():
-        text = q.strip()
+    if text:
         cond = [sql.SQL("c.name ilike %s")]
         params.append(like_pattern(text))
         if digits(text):
@@ -82,22 +82,30 @@ def create_lead(body: LeadInput, request: Request, caller: Caller = Depends(get_
         if not client_exists(conn, body.client_id):
             raise not_found()
         unit = as_uuid(body.unit_id) if body.unit_id else None
-        if body.unit_id and (
-            unit is None or not conn.execute("select 1 from public.units where id = %s", (unit,)).fetchone()
-        ):
-            raise not_found()
+        unit_row = None
+        if body.unit_id:
+            if unit is not None:
+                unit_row = conn.execute("select development_id from public.units where id = %s", (unit,)).fetchone()
+            if unit_row is None:
+                raise not_found()
         dev = as_uuid(body.development_id) if body.development_id else None
         if body.development_id and (
             dev is None or not conn.execute("select 1 from public.developments where id = %s", (dev,)).fetchone()
         ):
             raise not_found()
+        # Both given: the unit must be one of the development's (contract), or the lead
+        # would show the unit and still be listed under another development.
+        if unit_row is not None and dev is not None and unit_row["development_id"] != dev:
+            raise ApiProblem(422, "La unidad no es de ese desarrollo", "invalid")
         stage = as_uuid(body.stage_id) if body.stage_id else None
         if body.stage_id and (
             stage is None or not conn.execute("select 1 from public.stages where id = %s", (stage,)).fetchone()
         ):
             raise ApiProblem(422, "Etapa inválida", "invalid")
+        # An agent's lead is always theirs (the database ignores what they send), so only
+        # an admin's choice is checked here.
         agent = as_uuid(body.assigned_agent_id) if body.assigned_agent_id else None
-        if body.assigned_agent_id and agent is None:
+        if body.assigned_agent_id and agent is None and caller.org_role != "agent":
             raise ApiProblem(422, "Asesor inválido", "invalid")
         # The database sets the first stage when none is given, assigns an agent to their own lead
         # and rejects assigning someone who is not an active member (check_assignable).

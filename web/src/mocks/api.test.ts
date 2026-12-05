@@ -212,6 +212,38 @@ describe("filtros de leads", () => {
   });
 });
 
+describe("validación de textos y del inmueble", () => {
+  it("rechaza NUL, textos más largos que el contrato y un email mal escrito, con el mensaje de la API", async () => {
+    const title = async (method: string, path: string, body?: unknown) => {
+      const r = await call<{ title: string; code: string }>(SOLARI_AGENT, method, path, body);
+      expect([r.status, r.data.code]).toEqual([422, "invalid"]);
+      return r.data.title;
+    };
+    expect(await title("POST", "/clients", { name: "Ana\u0000", phone: "+595 974 000 001" })).toBe("Nombre: tiene un carácter inválido");
+    expect(await title("POST", "/clients", { name: "Ana", phone: "9".repeat(31) })).toBe("Teléfono: hasta 30 caracteres");
+    expect(await title("POST", "/clients", { name: "Ana", phone: "+595 974 000 002", email: "no es mail" })).toBe("Revisá el email");
+    expect(await title("POST", "/clients", { name: "Ana", phone: "+595 974 000 003", notes: "n".repeat(5001) })).toBe("Notas: hasta 5000 caracteres");
+    expect(await title("GET", `/clients?q=${"a".repeat(201)}`)).toBe("Búsqueda: hasta 200 caracteres");
+    expect(await title("GET", "/leads?q=a%00")).toBe("Búsqueda: tiene un carácter inválido");
+
+    const client = (await call<{ id: string }>(SOLARI_AGENT, "POST", "/clients", { name: "Ana", phone: "+595 974 000 004", email: " " })).data;
+    expect((await call<{ email: string | null }>(SOLARI_AGENT, "GET", `/clients/${client.id}`)).data.email).toBeNull();
+    expect(await title("PATCH", `/clients/${client.id}`, { email: "sin-arroba" })).toBe("Revisá el email");
+    expect(await title("POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", note: "x".repeat(5001) })).toBe("Nota: hasta 5000 caracteres");
+  });
+
+  it("una unidad y un desarrollo juntos tienen que coincidir", async () => {
+    const units = db().units.filter((u) => u.org_id === "org-solari");
+    const inDev = units.find((u) => u.development_id !== null)!;
+    const otherDev = db().developments.find((d) => d.org_id === "org-solari" && d.id !== inDev.development_id)!;
+    const client = (await call<{ id: string }>(SOLARI_ADMIN, "POST", "/clients", { name: "Pedro", phone: "+595 974 000 005" })).data;
+    const base = { client_id: client.id, channel: "web", operation: "compra", unit_id: inDev.id };
+    const bad = await call<{ title: string }>(SOLARI_ADMIN, "POST", "/leads", { ...base, development_id: otherDev.id });
+    expect([bad.status, bad.data.title]).toEqual([422, "La unidad no es de ese desarrollo"]);
+    expect((await call(SOLARI_ADMIN, "POST", "/leads", { ...base, development_id: inDev.development_id })).status).toBe(201);
+  });
+});
+
 describe("interacciones", () => {
   type It = { id: string; key: string; system: boolean; fields: string };
   type Int = { id: string; lead_id: string; type: { key: string }; body: string | null; details: Record<string, unknown>; author: { id: string } | null; occurred_at: string; lead_label?: string | null };

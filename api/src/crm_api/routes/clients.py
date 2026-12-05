@@ -10,8 +10,8 @@ from ..auth import Caller, get_caller
 from ..db import Conn, Database
 from ..errors import ApiProblem, not_found
 from ..leads_sql import SELECT as LEAD_SELECT
-from ..leads_sql import as_uuid, digits, like_pattern, to_lead
-from ..schemas import Client, ClientDetail, ClientInput, ClientPatch, ClientSummary
+from ..leads_sql import as_uuid, digits, like_pattern, query_text, to_lead
+from ..schemas import MAX_PHONE, MAX_SEARCH, Client, ClientDetail, ClientInput, ClientPatch, ClientSummary
 
 router = APIRouter(tags=["clientes"])
 
@@ -55,6 +55,8 @@ def list_clients(
     request: Request, q: str | None = None, phone: str | None = None, caller: Caller = Depends(get_caller)
 ) -> list[ClientSummary]:
     """Clientes de la organización. `q` busca por nombre, teléfono o email; `phone`, duplicados exactos."""
+    text = query_text(q, "q", "Búsqueda", MAX_SEARCH)
+    phone = query_text(phone, "phone", "Teléfono", MAX_PHONE)
     where: list[sql.Composable] = []
     params: list[Any] = []
     if phone is not None:
@@ -62,8 +64,7 @@ def list_clients(
             return []
         where.append(sql.SQL("c.phone_normalized = %s"))
         params.append(digits(phone))
-    if q and q.strip():
-        text = q.strip()
+    if text:
         cond = [sql.SQL("c.name ilike %s"), sql.SQL("c.email ilike %s")]
         params += [like_pattern(text), like_pattern(text)]
         if digits(text):

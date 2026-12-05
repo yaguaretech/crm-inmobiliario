@@ -9,7 +9,8 @@ from typing import Any
 from psycopg import sql
 
 from .db import Conn
-from .schemas import Agent, Lead, LeadClient, PropertyRef
+from .errors import ApiProblem
+from .schemas import Agent, Lead, LeadClient, PropertyRef, UserInputError, clean_text
 
 # The property of interest: the unit if there is one, else the development (same as the mock).
 SELECT = sql.SQL("""
@@ -74,3 +75,13 @@ def like_pattern(text: str) -> str:
 
 def digits(text: str) -> str:
     return "".join(ch for ch in text if ch.isdigit())
+
+
+def query_text(value: str | None, name: str, label: str, limit: int) -> str | None:
+    """A text query parameter, stripped; blank is None. NUL or longer than `limit` is 422."""
+    if value is None:
+        return None
+    try:
+        return clean_text(value, label, limit) or None
+    except UserInputError as e:
+        raise ApiProblem(422, str(e), "invalid", detail=name) from None

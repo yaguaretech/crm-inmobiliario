@@ -225,6 +225,29 @@ const isAssignable = (org_id: string, user_id: string) => db().users.some((u) =>
 
 const includes = (hay: string | null | undefined, q: string) => (hay ?? "").toLowerCase().includes(q.toLowerCase());
 
+// Same text rules and messages as the API: stripped, no NUL, at most the contract's maxLength.
+const TEXT_LIMITS: Record<string, [label: string, max: number]> = {
+  name: ["Nombre", 200],
+  phone: ["Teléfono", 30],
+  email: ["Email", 254],
+  notes: ["Notas", 5000],
+  note: ["Nota", 5000],
+  q: ["Búsqueda", 200],
+};
+function badText(fields: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(fields)) {
+    if (typeof value !== "string") continue;
+    const [label, max] = TEXT_LIMITS[key];
+    const text = value.trim();
+    if (text.includes("\u0000")) return problem(422, `${label}: tiene un carácter inválido`, "invalid", key);
+    if (text.length > max) return problem(422, `${label}: hasta ${max} caracteres`, "invalid", key);
+  }
+  return null;
+}
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const badEmail = (email: unknown) => typeof email === "string" && email.trim() !== "" && !EMAIL.test(email.trim());
+const cleanOptional = (v: string | null | undefined) => v?.trim() || null;
+
 const validChannel = new Set(["whatsapp", "instagram", "facebook", "web", "referido", "otro"]);
 const validOperation = new Set(["compra", "alquiler"]);
 
@@ -270,6 +293,8 @@ export const handlers = [
       const url = new URL(request.url);
       const q = url.searchParams.get("q")?.trim();
       const phone = url.searchParams.get("phone");
+      const bad = badText({ q, phone });
+      if (bad) return bad;
       let rows = db().clients.filter((c) => c.org_id === ctx.org.id);
       if (phone) rows = rows.filter((c) => normalizePhone(c.phone) === normalizePhone(phone));
       if (q) rows = rows.filter((c) => includes(c.name, q) || includes(c.email, q) || normalizePhone(c.phone).includes(normalizePhone(q) || "~"));
@@ -281,10 +306,13 @@ export const handlers = [
     `${API}/clients`,
     authed(async ({ request, ctx }) => {
       const body = (await request.json()) as ClientInput;
+      const bad = badText({ name: body.name, phone: body.phone, email: body.email, notes: body.notes });
+      if (bad) return bad;
+      if (badEmail(body.email)) return problem(422, "Revisá el email", "invalid", "email");
       if (!body.name?.trim() || normalizePhone(body.phone ?? "").length < 6) return problem(422, "Completá nombre y un teléfono válido", "invalid");
       const dup = db().clients.find((c) => c.org_id === ctx.org.id && normalizePhone(c.phone) === normalizePhone(body.phone));
       if (dup) return problem(409, `Ya existe un cliente con ese teléfono: ${dup.name}`, "duplicate_phone", dup.id);
-      const row: ClientRecord = { id: newId("cli"), org_id: ctx.org.id, name: body.name.trim(), phone: body.phone.trim(), email: body.email ?? null, notes: body.notes ?? null, created_at: nowIso() };
+      const row: ClientRecord = { id: newId("cli"), org_id: ctx.org.id, name: body.name.trim(), phone: body.phone.trim(), email: cleanOptional(body.email), notes: cleanOptional(body.notes), created_at: nowIso() };
       db().clients.push(row);
       save();
       return HttpResponse.json(toClient(row), { status: 201 });
@@ -307,6 +335,11 @@ export const handlers = [
       const c = db().clients.find((x) => x.id === params.id && x.org_id === ctx.org.id);
       if (!c) return notFound();
       const body = (await request.json()) as ClientPatch;
+      const bad = badText({ name: body.name, phone: body.phone, email: body.email, notes: body.notes });
+      if (bad) return bad;
+      if (badEmail(body.email)) return problem(422, "Revisá el email", "invalid", "email");
+      if (body.email !== undefined) body.email = cleanOptional(body.email);
+      if (body.notes !== undefined) body.notes = cleanOptional(body.notes);
       if (body.phone !== undefined) {
         if (normalizePhone(body.phone).length < 6) return problem(422, "El teléfono no es válido", "invalid");
         const dup = db().clients.find((x) => x.org_id === ctx.org.id && x.id !== c.id && normalizePhone(x.phone) === normalizePhone(body.phone!));
@@ -331,6 +364,8 @@ export const handlers = [
       const dev = p.get("development_id");
       const unit = p.get("unit_id");
       const q = p.get("q")?.trim();
+      const bad = badText({ q });
+      if (bad) return bad;
       if (stage) rows = rows.filter((l) => l.stage_id === stage);
       if (agent) rows = rows.filter((l) => (agent === "none" ? l.assigned_agent_id === null : l.assigned_agent_id === agent));
       if (channel) rows = rows.filter((l) => l.channel === channel);
@@ -354,6 +389,12 @@ export const handlers = [
       if (!validChannel.has(body.channel) || !validOperation.has(body.operation)) return problem(422, "Canal u operación inválidos", "invalid");
       if (body.unit_id && !db().units.some((u) => u.id === body.unit_id && u.org_id === org)) return notFound();
       if (body.development_id && !db().developments.some((d) => d.id === body.development_id && d.org_id === org)) return notFound();
+      // Both given: the unit must be one of the development's (contract).
+      if (body.unit_id && body.development_id && db().units.find((u) => u.id === body.unit_id)?.development_id !== body.development_id) {
+        return problem(422, "La unidad no es de ese desarrollo", "invalid");
+      }
+      const badNote = badText({ note: body.note });
+      if (badNote) return badNote;
       const stages = db().stages.filter((s) => s.org_id === org).sort((a, b) => a.position - b.position);
       const stage_id = body.stage_id ?? stages[0].id;
       if (!stages.some((s) => s.id === stage_id)) return problem(422, "Etapa inválida", "invalid");
