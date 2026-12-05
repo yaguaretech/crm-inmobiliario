@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: CRM inmobiliario — API v1
-  version: 0.2.2
+  version: 0.3.0
   description: |
     Contrato entre el front (Next.js) y la API (FastAPI en Lambda).
 
@@ -172,6 +172,8 @@ paths:
         Cambio de etapa, operación, canal o inmueble. Un asesor solo edita los leads que tiene asignados (403).
         Reasignar (`assigned_agent_id`) es solo para admin (403), y solo a un miembro activo: a alguien dado de baja, 422.
         Los leads que ya tenía conservan la asignación hasta que el admin los reasigne.
+        Cada cambio de etapa y cada reasignación quedan en el historial del lead (interacciones `stage_change` y
+        `assignment`); la reasignación no cuenta como contacto (`last_interaction_at` no cambia).
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/LeadPatch" } } }
@@ -495,9 +497,9 @@ components:
       type: object
       properties:
         stage_id: { type: string }
-        assigned_agent_id: { type: [string, "null"] }
-        unit_id: { type: [string, "null"] }
-        development_id: { type: [string, "null"] }
+        assigned_agent_id: { type: [string, "null"], description: "Solo admin. `null` deja el lead sin asignar" }
+        unit_id: { type: [string, "null"], description: "Una unidad sin `development_id` en el mismo pedido borra el desarrollo guardado" }
+        development_id: { type: [string, "null"], description: "Si el lead queda con unidad y desarrollo, la unidad tiene que ser de ese desarrollo (422)" }
         channel: { $ref: "#/components/schemas/Channel" }
         operation: { $ref: "#/components/schemas/Operation" }
 
@@ -525,10 +527,13 @@ components:
 
     InteractionFields:
       type: string
-      enum: [none, amount, financing, stage_change]
+      enum: [none, amount, financing, stage_change, assignment]
       description: |
         Qué guarda `details`: `none` nada; `amount` {amount, currency}; `financing` {plan_name?, down_payment,
-        installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id} (solo la API).
+        installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id} (solo la API);
+        `assignment` {from_agent, to_agent}, cada uno {id, name} o null si el lead estaba o quedó sin asignar
+        (solo la API, al reasignar; guarda el nombre para nombrar a quien ya no está en la inmobiliaria;
+        `name` es null si se borró el usuario del asesor).
 
     InteractionType:
       type: object

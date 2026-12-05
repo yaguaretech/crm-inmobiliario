@@ -17,8 +17,18 @@ const ICON: Record<string, IconName> = {
   financiacion: "calendar",
   oferta: "flag",
   cambio_etapa: "step",
+  reasignacion: "users",
 };
 const iconFor = (key: string): IconName => ICON[key] ?? "note";
+
+/** An agent in a reassignment entry: {id, name} or null (unassigned). The name is stored with the
+ *  entry so someone who later left the agency (and is no longer in /agents) is still named; it is
+ *  null when their user was deleted. */
+export function agentName(ref: unknown): string {
+  if (!ref || typeof ref !== "object") return "sin asignar";
+  const name = (ref as { name?: unknown }).name;
+  return typeof name === "string" && name.trim() ? name : "un asesor que ya no está";
+}
 
 const CURRENCIES = ["USD", "PYG", "ARS"] as const;
 const PLACEHOLDER: Record<string, string> = {
@@ -187,7 +197,7 @@ export function InteractionTimeline({ items, stages, fresh, showLead = false }: 
     <ol className="relative px-4 py-3">
       <span aria-hidden className="absolute bottom-6 left-[31px] top-6 w-px bg-rule" />
       {items.map((it, i) => {
-        const system = it.type.fields === "stage_change";
+        const system = it.type.fields === "stage_change" || it.type.fields === "assignment";
         return (
           <li
             key={it.id}
@@ -199,7 +209,12 @@ export function InteractionTimeline({ items, stages, fresh, showLead = false }: 
             </span>
             <div className="min-w-0 flex-1 space-y-1">
               <p className="flex flex-wrap items-baseline gap-x-2 text-small text-muted">
-                {system ? (
+                {it.type.fields === "assignment" ? (
+                  <span>
+                    <strong className="font-medium text-text">{it.author?.name ?? "Sistema"}</strong> pasó el lead de {agentName(it.details.from_agent)} a{" "}
+                    <strong className="font-medium text-text">{agentName(it.details.to_agent)}</strong>
+                  </span>
+                ) : system ? (
                   <span>
                     <strong className="font-medium text-text">{it.author?.name ?? "Sistema"}</strong> movió el lead de {stageName(it.details.from_stage_id)} a{" "}
                     <strong className="font-medium text-text">{stageName(it.details.to_stage_id)}</strong>

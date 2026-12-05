@@ -163,6 +163,63 @@ describe("permisos sobre leads", () => {
     expect(r.data.assigned_agent?.id).toBe(SOLARI_OTHER_AGENT);
   });
 
+  it("la reasignación queda en el historial con los dos nombres y no cuenta como contacto", async () => {
+    type Entry = { type: { key: string }; details: Record<string, unknown>; author: { id: string } | null };
+    const mine = await leadOf(SOLARI_AGENT);
+    // An agent may send their own lead's assignee unchanged; that is not a reassignment.
+    expect((await call(SOLARI_AGENT, "PATCH", `/leads/${mine.id}`, { assigned_agent_id: SOLARI_AGENT, channel: "otro" })).status).toBe(200);
+    expect((await call(SOLARI_AGENT, "PATCH", `/leads/${mine.id}`, { assigned_agent_id: null })).status).toBe(403);
+
+    const before = mine.last_interaction_at;
+    const r = await call<Lead>(SOLARI_ADMIN, "PATCH", `/leads/${mine.id}`, { assigned_agent_id: SOLARI_OTHER_AGENT });
+    expect(r.data.last_interaction_at).toBe(before);
+    expect((await call<Lead>(SOLARI_ADMIN, "PATCH", `/leads/${mine.id}`, { assigned_agent_id: null })).data.assigned_agent).toBeNull();
+
+    const history = (await call<Entry[]>(SOLARI_ADMIN, "GET", `/leads/${mine.id}/interactions`)).data.filter((i) => i.type.key === "reasignacion");
+    expect(history.map((i) => [i.details, i.author?.id])).toEqual([
+      [{ from_agent: { id: SOLARI_OTHER_AGENT, name: "Ana Sosa" }, to_agent: null }, SOLARI_ADMIN],
+      [{ from_agent: { id: SOLARI_AGENT, name: "Carlos Ríos" }, to_agent: { id: SOLARI_OTHER_AGENT, name: "Ana Sosa" } }, SOLARI_ADMIN],
+    ]);
+  });
+
+  it("etapa, canal u operación en null y el inmueble que queda se validan", async () => {
+    const mine = await leadOf(SOLARI_AGENT);
+    const title = async (body: unknown) => (await call<{ title: string }>(SOLARI_AGENT, "PATCH", `/leads/${mine.id}`, body)).data.title;
+    expect(await title({ stage_id: null })).toBe("Elegí una etapa");
+    expect(await title({ channel: null })).toBe("Elegí el canal y la operación");
+
+    const units = db().units.filter((u) => u.org_id === "org-solari");
+    const inDev = units.find((u) => u.development_id !== null)!;
+    const otherDev = db().developments.find((d) => d.org_id === "org-solari" && d.id !== inDev.development_id)!;
+    // A unit alone replaces the development; adding a development the unit is not in is 422.
+    const withUnit = await call<Lead>(SOLARI_AGENT, "PATCH", `/leads/${mine.id}`, { unit_id: inDev.id });
+    expect(withUnit.data.property).toMatchObject({ kind: "unit", id: inDev.id });
+    expect(db().leads.find((l) => l.id === mine.id)!.development_id).toBeNull();
+    expect(await title({ development_id: otherDev.id })).toBe("La unidad no es de ese desarrollo");
+    expect((await call(SOLARI_AGENT, "PATCH", `/leads/${mine.id}`, { development_id: inDev.development_id })).status).toBe(200);
+  });
+
+  it("un id en blanco es ninguno, como en la API", async () => {
+    const mine = await leadOf(SOLARI_AGENT);
+    const r = await call<Lead>(SOLARI_ADMIN, "PATCH", `/leads/${mine.id}`, { unit_id: "", development_id: " ", assigned_agent_id: "" });
+    expect([r.status, r.data.property, r.data.assigned_agent]).toEqual([200, null, null]);
+    expect((await call<Lead[]>(SOLARI_ADMIN, "GET", "/leads?agent_id=none")).data.map((l) => l.id)).toContain(mine.id);
+
+    const client = (await call<ClientSummary[]>(SOLARI_ADMIN, "GET", "/clients")).data[0];
+    const created = await call<Lead>(SOLARI_ADMIN, "POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", unit_id: "", stage_id: "", assigned_agent_id: "" });
+    expect([created.status, created.data.property, created.data.assigned_agent, created.data.stage_id]).toEqual([201, null, null, "org-solari:st-new"]);
+
+    // An id that is not text is 422 with the API's generic title, not a crash.
+    for (const [method, path, body] of [
+      ["PATCH", `/leads/${mine.id}`, { unit_id: 5 }],
+      ["PATCH", `/leads/${mine.id}`, { assigned_agent_id: { id: "x" } }],
+      ["POST", "/leads", { client_id: client.id, channel: "web", operation: "compra", development_id: 7 }],
+    ] as const) {
+      const bad = await call<{ title: string; code: string }>(SOLARI_ADMIN, method, path, body);
+      expect([bad.status, bad.data.code, bad.data.title]).toEqual([422, "invalid", "Revisá los datos enviados"]);
+    }
+  });
+
   it("a alguien dado de baja no se le asignan leads nuevos, pero conserva los que tenía", async () => {
     const theirs = await leadOf(SOLARI_OTHER_AGENT);
     db().users.find((u) => u.id === SOLARI_OTHER_AGENT)!.active = false;
@@ -242,6 +299,20 @@ describe("validación de textos y del inmueble", () => {
     }
   });
 
+  it("un texto que no es texto da 422 con el título genérico, no rompe", async () => {
+    const client = (await call<{ id: string }>(SOLARI_ADMIN, "POST", "/clients", { name: "Tipos", phone: "+595 974 000 008" })).data;
+    for (const [method, path, body] of [
+      ["POST", "/clients", { name: 5, phone: "+595 974 000 009" }],
+      ["POST", "/clients", { name: "Ana", phone: 595974000010 }],
+      ["PATCH", `/clients/${client.id}`, { notes: 3 }],
+    ] as const) {
+      const bad = await call<{ title: string; code: string }>(SOLARI_ADMIN, method, path, body);
+      expect([bad.status, bad.data.code, bad.data.title]).toEqual([422, "invalid", "Revisá los datos enviados"]);
+    }
+    const noName = await call<{ title: string }>(SOLARI_ADMIN, "PATCH", `/clients/${client.id}`, { name: null });
+    expect([noName.status, noName.data.title]).toEqual([422, "Completá el nombre"]);
+  });
+
   it("una unidad y un desarrollo juntos tienen que coincidir", async () => {
     const units = db().units.filter((u) => u.org_id === "org-solari");
     const inDev = units.find((u) => u.development_id !== null)!;
@@ -260,11 +331,11 @@ describe("interacciones", () => {
   const typeId = async (user: string, key: string) => (await call<It[]>(user, "GET", "/interaction-types")).data.find((t) => t.key === key)!.id;
   const leadOf = async (agent: string) => (await call<Lead[]>(SOLARI_ADMIN, "GET", `/leads?agent_id=${agent}`)).data[0];
 
-  it("los tipos son de cada organización y el de sistema viene marcado", async () => {
+  it("los tipos son de cada organización y los de sistema vienen marcados", async () => {
     const solari = (await call<It[]>(SOLARI_AGENT, "GET", "/interaction-types")).data;
     const rc = (await call<It[]>(RC_ADMIN, "GET", "/interaction-types")).data;
-    expect(solari.map((t) => t.key)).toEqual(["nota", "llamada", "mensaje", "visita", "presupuesto", "financiacion", "oferta", "cambio_etapa"]);
-    expect(solari.find((t) => t.key === "cambio_etapa")!.system).toBe(true);
+    expect(solari.map((t) => t.key)).toEqual(["nota", "llamada", "mensaje", "visita", "presupuesto", "financiacion", "oferta", "cambio_etapa", "reasignacion"]);
+    expect(solari.filter((t) => t.system).map((t) => t.key)).toEqual(["cambio_etapa", "reasignacion"]);
     expect(rc.every((t) => t.id.startsWith("org-rioclaro:"))).toBe(true);
   });
 

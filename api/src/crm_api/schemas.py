@@ -247,3 +247,30 @@ class LeadInput(BaseModel):
 
     _ids = field_validator("unit_id", "development_id", "stage_id", "assigned_agent_id")(_optional_id)
     _note = field_validator("note")(_optional_text("Nota"))
+
+
+class LeadPatch(BaseModel):
+    """Only the fields sent change (exclude_unset). `stage_id`, `channel` and `operation` cannot be null."""
+
+    stage_id: str | None = None
+    assigned_agent_id: str | None = None
+    unit_id: str | None = None
+    development_id: str | None = None
+    channel: Channel | None = None
+    operation: Operation | None = None
+
+    _ids = field_validator("assigned_agent_id", "unit_id", "development_id")(_optional_id)
+
+    @field_validator("stage_id")
+    @classmethod
+    def _stage(cls, value: str | None) -> str:
+        if value is None or not value.strip():
+            raise UserInputError("Elegí una etapa")
+        return value.strip()
+
+    @field_validator("channel", "operation")
+    @classmethod
+    def _required(cls, value: str | None) -> str:
+        if value is None:
+            raise UserInputError("Elegí el canal y la operación")
+        return value

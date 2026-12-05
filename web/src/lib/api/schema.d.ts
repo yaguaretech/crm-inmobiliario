@@ -143,6 +143,8 @@ export interface paths {
         /** Cambio de etapa, operación, canal o inmueble. Un asesor solo edita los leads que tiene asignados (403).
          *     Reasignar (`assigned_agent_id`) es solo para admin (403), y solo a un miembro activo: a alguien dado de baja, 422.
          *     Los leads que ya tenía conservan la asignación hasta que el admin los reasigne.
+         *     Cada cambio de etapa y cada reasignación quedan en el historial del lead (interacciones `stage_change` y
+         *     `assignment`); la reasignación no cuenta como contacto (`last_interaction_at` no cambia).
          *      */
         patch: operations["updateLead"];
         trace?: never;
@@ -482,8 +484,11 @@ export interface components {
         };
         LeadPatch: {
             stage_id?: string;
+            /** @description Solo admin. `null` deja el lead sin asignar */
             assigned_agent_id?: string | null;
+            /** @description Una unidad sin `development_id` en el mismo pedido borra el desarrollo guardado */
             unit_id?: string | null;
+            /** @description Si el lead queda con unidad y desarrollo, la unidad tiene que ser de ese desarrollo (422) */
             development_id?: string | null;
             channel?: components["schemas"]["Channel"];
             operation?: components["schemas"]["Operation"];
@@ -512,11 +517,14 @@ export interface components {
         };
         /**
          * @description Qué guarda `details`: `none` nada; `amount` {amount, currency}; `financing` {plan_name?, down_payment,
-         *     installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id} (solo la API).
+         *     installments, installment, currency}; `stage_change` {from_stage_id, to_stage_id} (solo la API);
+         *     `assignment` {from_agent, to_agent}, cada uno {id, name} o null si el lead estaba o quedó sin asignar
+         *     (solo la API, al reasignar; guarda el nombre para nombrar a quien ya no está en la inmobiliaria;
+         *     `name` es null si se borró el usuario del asesor).
          *
          * @enum {string}
          */
-        InteractionFields: "none" | "amount" | "financing" | "stage_change";
+        InteractionFields: "none" | "amount" | "financing" | "stage_change" | "assignment";
         InteractionType: {
             id: string;
             /** @description Estable para el código: nota, llamada, mensaje, visita, presupuesto, financiacion, oferta, cambio_etapa */

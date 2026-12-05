@@ -1,10 +1,14 @@
 """Leads: the list and its filters, the record, and creating one (with its first note)."""
 
 import itertools
+import uuid
 from typing import Any
 
 import psycopg
+import pytest
 from fastapi.testclient import TestClient
+
+from crm_api.routes import leads as leads_route
 
 from .contract import assert_problem, assert_schema
 from .helpers import ADMIN_A, ADMIN_B, AGENT_A, LEFT_A, Mint, auth
@@ -254,3 +258,168 @@ class TestCreate:
         with psycopg.connect(schema) as conn:
             count = conn.execute("select count(*) from leads where client_id = %s", (client_id,)).fetchone()
         assert count == (1,)
+
+
+def _new_lead(client: TestClient, mint: Mint, agent: uuid.UUID | None, **fields: str) -> str:
+    """A lead of its own, created by the admin and assigned to `agent`."""
+    token = mint(ADMIN_A)
+    body: dict[str, Any] = {"client_id": _new_client(client, token), "channel": "web", "operation": "compra", **fields}
+    body["assigned_agent_id"] = str(agent) if agent else None
+    r = client.post("/api/v1/leads", json=body, headers=auth(token))
+    assert r.status_code == 201, r.text
+    lead_id: str = r.json()["id"]
+    return lead_id
+
+
+def _patch(client: TestClient, token: str, lead_id: str, body: dict[str, Any]) -> Any:
+    return client.patch(f"/api/v1/leads/{lead_id}", json=body, headers=auth(token))
+
+
+def _history(schema: str, lead_id: str, key: str) -> list[tuple[Any, ...]]:
+    with psycopg.connect(schema) as conn:
+        return conn.execute(
+            """
+            select i.details, i.author_id from interactions i join interaction_types t on t.id = i.type_id
+            where i.lead_id = %s and t.key = %s order by i.created_at, i.id
+            """,
+            (lead_id, key),
+        ).fetchall()
+
+
+class TestUpdate:
+    def test_the_assigned_agent_moves_the_stage_and_edits_channel_and_operation(
+        self, client: TestClient, mint: Mint, schema: str
+    ) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        stage = _stage_id(client, token, 2)
+        r = _patch(client, token, lead, {"stage_id": stage, "channel": "referido", "operation": "alquiler"})
+        assert r.status_code == 200, r.text
+        assert_schema(r.json(), "Lead")
+        assert (r.json()["stage_id"], r.json()["channel"], r.json()["operation"]) == (stage, "referido", "alquiler")
+        [(details, author)] = _history(schema, lead, "cambio_etapa")
+        assert (details["to_stage_id"], author) == (stage, AGENT_A)
+
+    def test_an_agent_cannot_edit_someone_elses_or_an_unassigned_lead(self, client: TestClient, mint: Mint) -> None:
+        token = mint(AGENT_A)
+        for lead in (_new_lead(client, mint, LEFT_A), _new_lead(client, mint, None)):
+            for body in ({"channel": "otro"}, {}):
+                r = _patch(client, token, lead, body)
+                assert assert_problem(r, 403, "forbidden")["title"] == "Solo podés editar los leads que tenés asignados"
+            assert client.get(f"/api/v1/leads/{lead}", headers=auth(token)).json()["channel"] == "web"
+
+    def test_only_an_admin_reassigns_and_the_change_is_in_the_history(
+        self, client: TestClient, mint: Mint, schema: str
+    ) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        agent = mint(AGENT_A)
+        for value in (str(LEFT_A), "x", None):
+            r = _patch(client, agent, lead, {"assigned_agent_id": value})
+            assert assert_problem(r, 403, "forbidden")["title"] == "Solo un admin puede reasignar leads"
+        assert _patch(client, agent, lead, {"assigned_agent_id": str(AGENT_A), "channel": "otro"}).status_code == 200
+        assert _history(schema, lead, "reasignacion") == []  # the same agent is not a change
+
+        admin = mint(ADMIN_A)
+        before = client.get(f"/api/v1/leads/{lead}", headers=auth(admin)).json()["last_interaction_at"]
+        r = _patch(client, admin, lead, {"assigned_agent_id": str(LEFT_A)})
+        assert r.status_code == 200, r.text
+        assert r.json()["assigned_agent"] == {"id": str(LEFT_A), "name": "Ya No Está", "role": "agent"}
+        assert r.json()["last_interaction_at"] == before  # reassigning is not contact with the client
+        assert _patch(client, admin, lead, {"assigned_agent_id": None}).json()["assigned_agent"] is None
+        assert _history(schema, lead, "reasignacion") == [
+            (
+                {
+                    "from_agent": {"id": str(AGENT_A), "name": "Agente Alfa"},
+                    "to_agent": {"id": str(LEFT_A), "name": "Ya No Está"},
+                },
+                ADMIN_A,
+            ),
+            ({"from_agent": {"id": str(LEFT_A), "name": "Ya No Está"}, "to_agent": None}, ADMIN_A),
+        ]
+
+    def test_after_a_reassignment_the_new_agent_edits_and_the_old_one_cannot(
+        self, client: TestClient, mint: Mint
+    ) -> None:
+        lead = _new_lead(client, mint, LEFT_A)
+        assert _patch(client, mint(AGENT_A), lead, {"channel": "otro"}).status_code == 403
+        assert _patch(client, mint(ADMIN_A), lead, {"assigned_agent_id": str(AGENT_A)}).status_code == 200
+        assert _patch(client, mint(AGENT_A), lead, {"channel": "otro"}).status_code == 200
+        assert _patch(client, mint(LEFT_A), lead, {"channel": "web"}).status_code == 403
+
+    def test_an_invalid_agent_or_someone_who_left_is_422(self, client: TestClient, mint: Mint, schema: str) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        admin = mint(ADMIN_A)
+        assert (
+            assert_problem(_patch(client, admin, lead, {"assigned_agent_id": "x"}), 422, "invalid")["title"]
+            == "Asesor inválido"
+        )
+        assert_problem(_patch(client, admin, lead, {"assigned_agent_id": str(ADMIN_B)}), 422, "invalid")
+        with psycopg.connect(schema, autocommit=True) as conn:
+            conn.execute("update memberships set active = false where user_id = %s", (LEFT_A,))
+            try:
+                left = _patch(client, admin, lead, {"assigned_agent_id": str(LEFT_A)})
+            finally:
+                conn.execute("update memberships set active = true where user_id = %s", (LEFT_A,))
+        assert assert_problem(left, 422, "invalid")["title"].startswith("Asesor inválido")
+        assert _history(schema, lead, "reasignacion") == []
+
+    def test_another_organizations_lead_or_a_malformed_id_is_404(
+        self, client: TestClient, mint: Mint, crm: dict[str, str]
+    ) -> None:
+        for token in (mint(ADMIN_A), mint(AGENT_A)):  # 404, not 403: the lead does not exist for them
+            assert_problem(_patch(client, token, crm["lead_b"], {"channel": "otro"}), 404, "not_found")
+            assert_problem(_patch(client, token, "lead-1", {"channel": "otro"}), 404, "not_found")
+
+    def test_an_invalid_stage_channel_or_operation_is_422(self, client: TestClient, mint: Mint) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        other = _stage_id(client, mint(ADMIN_B), 1)
+        for body, title in (
+            ({"stage_id": other}, "Etapa inválida"),
+            ({"stage_id": "x"}, "Etapa inválida"),
+            ({"stage_id": None}, "Elegí una etapa"),
+            ({"channel": None}, "Elegí el canal y la operación"),
+            ({"operation": None}, "Elegí el canal y la operación"),
+            ({"channel": "fax"}, "Revisá los datos enviados"),
+        ):
+            assert assert_problem(_patch(client, token, lead, body), 422, "invalid")["title"] == title
+
+    def test_the_property_checks_the_values_the_lead_ends_up_with(
+        self, client: TestClient, mint: Mint, crm: dict[str, str]
+    ) -> None:
+        token = mint(AGENT_A)
+        lead = _new_lead(client, mint, AGENT_A, development_id=crm["dev_a"])
+        # A unit alone replaces the development, as in the new-lead form.
+        r = _patch(client, token, lead, {"unit_id": crm["unit_a_resale"]})
+        assert r.json()["property"]["label"] == "Casa reventa"
+        # The resale is in no development: adding one is 422.
+        bad = _patch(client, token, lead, {"development_id": crm["dev_a"]})
+        assert assert_problem(bad, 422, "invalid")["title"] == "La unidad no es de ese desarrollo"
+        # A unit of the development, sent with it, is fine.
+        ok = _patch(client, token, lead, {"unit_id": crm["unit_a_lot"], "development_id": crm["dev_a"]})
+        assert ok.status_code == 200 and ok.json()["property"]["label"] == "Lote 1"
+        assert lead in _ids(client, token, development_id=crm["dev_a"])
+        # Back to the development only.
+        back = _patch(client, token, lead, {"unit_id": None})
+        assert back.json()["property"] == {"kind": "development", "id": crm["dev_a"], "label": "Barrio Río"}
+        for body in ({"unit_id": crm["unit_b"]}, {"development_id": crm["dev_b"]}, {"unit_id": "unit-2451"}):
+            assert_problem(_patch(client, token, lead, body), 404, "not_found")
+
+    def test_reassigned_while_the_agent_was_editing_is_403_and_nothing_changes(
+        self, client: TestClient, mint: Mint, schema: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        lead = _new_lead(client, mint, AGENT_A)
+        token = mint(AGENT_A)
+        stage = _stage_id(client, token, 3)
+        real_stage = leads_route._stage
+
+        def reassigned_meanwhile(conn: Any, raw: str) -> Any:
+            # Runs after the route read the lead as the agent's and before its update.
+            with psycopg.connect(schema, autocommit=True) as other:
+                other.execute("update leads set assigned_agent_id = %s where id = %s", (LEFT_A, lead))
+            return real_stage(conn, raw)
+
+        monkeypatch.setattr(leads_route, "_stage", reassigned_meanwhile)
+        r = _patch(client, token, lead, {"stage_id": stage})
+        assert assert_problem(r, 403, "forbidden")["title"] == "Solo podés editar los leads que tenés asignados"
+        assert client.get(f"/api/v1/leads/{lead}", headers=auth(token)).json()["stage_id"] != stage

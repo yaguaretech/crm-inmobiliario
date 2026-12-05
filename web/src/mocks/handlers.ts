@@ -211,14 +211,31 @@ function cleanDetails(t: InteractionTypeRecord, d: Record<string, unknown> = {})
   return "Tipo inválido";
 }
 
-/** Same write path the API uses for user and system entries; keeps last_interaction_at current. */
+/** Same write path the API uses for user and system entries; keeps last_interaction_at current
+ *  (except for a reassignment, which is not contact with the client). */
 function logInteraction(lead: LeadRecord, type_key: string, fields: Omit<InteractionRecord, "id" | "org_id" | "lead_id" | "type_id" | "created_at">): InteractionRecord {
   const type = db().interaction_types.find((t) => t.org_id === lead.org_id && t.key === type_key)!;
   const row: InteractionRecord = { id: newId("int"), org_id: lead.org_id, lead_id: lead.id, type_id: type.id, created_at: nowIso(), ...fields };
   db().interactions.push(row);
-  if (!lead.last_interaction_at || row.occurred_at > lead.last_interaction_at) lead.last_interaction_at = row.occurred_at;
+  if (type.fields !== "assignment" && (!lead.last_interaction_at || row.occurred_at > lead.last_interaction_at)) lead.last_interaction_at = row.occurred_at;
   return row;
 }
+
+/** {id, name} of an agent for the reassignment history (kept even after they leave; name null if the user is gone), like app.agent_ref. */
+const agentRef = (id: string | null) => (id ? { id, name: db().users.find((x) => x.id === id)?.name ?? null } : null);
+
+/** A blank id means none, as in the API (`""` would slip past filters that look for null). */
+const blankToNull = (v: string | null | undefined) => (typeof v === "string" ? v.trim() || null : v);
+/** A text field (an id, a name) that is not text, e.g. a number: the API answers 422 with its
+ *  generic title. Checked before any string method runs on the body. */
+const notText = (body: object, keys: string[]) =>
+  keys.some((k) => {
+    const v = (body as Record<string, unknown>)[k];
+    return v !== undefined && v !== null && typeof v !== "string";
+  });
+const LEAD_IDS = ["unit_id", "development_id", "stage_id", "assigned_agent_id"];
+const CLIENT_TEXT = ["name", "phone", "email", "notes"];
+const INVALID_BODY = () => problem(422, "Revisá los datos enviados", "invalid");
 
 /** An active member of the organization (same rule as the leads trigger in the database). */
 const isAssignable = (org_id: string, user_id: string) => db().users.some((u) => u.id === user_id && u.org_id === org_id && u.active !== false);
@@ -308,6 +325,7 @@ export const handlers = [
     `${API}/clients`,
     authed(async ({ request, ctx }) => {
       const body = (await request.json()) as ClientInput;
+      if (notText(body, CLIENT_TEXT)) return INVALID_BODY();
       const bad = badText({ name: body.name, phone: body.phone, email: body.email, notes: body.notes });
       if (bad) return bad;
       if (badEmail(body.email)) return problem(422, "Revisá el email", "invalid", "email");
@@ -337,6 +355,10 @@ export const handlers = [
       const c = db().clients.find((x) => x.id === params.id && x.org_id === ctx.org.id);
       if (!c) return notFound();
       const body = (await request.json()) as ClientPatch;
+      if (notText(body, CLIENT_TEXT)) return INVALID_BODY();
+      // Name and phone can change but not be removed (same messages as the API).
+      if (body.name === null) return problem(422, "Completá el nombre", "invalid", "name");
+      if (body.phone === null) return problem(422, "Cargá un teléfono con característica (al menos 6 dígitos)", "invalid", "phone");
       const bad = badText({ name: body.name, phone: body.phone, email: body.email, notes: body.notes });
       if (bad) return bad;
       if (badEmail(body.email)) return problem(422, "Revisá el email", "invalid", "email");
@@ -385,7 +407,9 @@ export const handlers = [
   http.post(
     `${API}/leads`,
     authed(async ({ request, ctx }) => {
-      const body = (await request.json()) as LeadInput;
+      const raw = (await request.json()) as LeadInput;
+      if (notText(raw, [...LEAD_IDS, "note"])) return INVALID_BODY();
+      const body: LeadInput = { ...raw, unit_id: blankToNull(raw.unit_id), development_id: blankToNull(raw.development_id), stage_id: blankToNull(raw.stage_id), assigned_agent_id: blankToNull(raw.assigned_agent_id) };
       const org = ctx.org.id;
       if (!db().clients.some((c) => c.id === body.client_id && c.org_id === org)) return notFound();
       if (!validChannel.has(body.channel) || !validOperation.has(body.operation)) return problem(422, "Canal u operación inválidos", "invalid");
@@ -427,22 +451,36 @@ export const handlers = [
       const org = ctx.org.id;
       const l = db().leads.find((x) => x.id === params.id && x.org_id === org);
       if (!l) return notFound();
-      const body = (await request.json()) as LeadPatch;
+      const raw = (await request.json()) as LeadPatch;
+      if (notText(raw, LEAD_IDS)) return INVALID_BODY();
+      const body: LeadPatch = { ...raw, unit_id: blankToNull(raw.unit_id), development_id: blankToNull(raw.development_id), assigned_agent_id: blankToNull(raw.assigned_agent_id) };
+      for (const key of ["unit_id", "development_id", "assigned_agent_id"] as const) if (body[key] === undefined) delete body[key];
       const isAdmin = ctx.user.role === "admin";
       if (!isAdmin && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés editar los leads que tenés asignados", "forbidden");
       if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== l.assigned_agent_id) {
         if (!isAdmin) return problem(403, "Solo un admin puede reasignar leads", "forbidden");
         if (body.assigned_agent_id && !isAssignable(org, body.assigned_agent_id)) return problem(422, "Asesor inválido", "invalid");
       }
+      if (body.stage_id === null || ("stage_id" in body && !body.stage_id?.trim())) return problem(422, "Elegí una etapa", "invalid");
+      if (body.channel === null || body.operation === null) return problem(422, "Elegí el canal y la operación", "invalid");
       if (body.stage_id && !db().stages.some((s) => s.id === body.stage_id && s.org_id === org)) return problem(422, "Etapa inválida", "invalid");
       if (body.channel && !validChannel.has(body.channel)) return problem(422, "Canal inválido", "invalid");
       if (body.operation && !validOperation.has(body.operation)) return problem(422, "Operación inválida", "invalid");
       if (body.unit_id && !db().units.some((u) => u.id === body.unit_id && u.org_id === org)) return notFound();
       if (body.development_id && !db().developments.some((d) => d.id === body.development_id && d.org_id === org)) return notFound();
+      // The property: the values the lead ends up with. A unit alone replaces the development (as in the new-lead form).
+      const patch: LeadPatch = { ...body };
+      if (patch.unit_id && patch.development_id === undefined) patch.development_id = null;
+      const unitId = patch.unit_id !== undefined ? patch.unit_id : l.unit_id;
+      const devId = patch.development_id !== undefined ? patch.development_id : l.development_id;
+      if (unitId && devId && db().units.find((u) => u.id === unitId)?.development_id !== devId) return problem(422, "La unidad no es de ese desarrollo", "invalid");
       const from = l.stage_id;
-      Object.assign(l, body, { updated_at: nowIso() });
+      const fromAgent = l.assigned_agent_id;
+      Object.assign(l, patch, { updated_at: nowIso() });
       if (body.stage_id && body.stage_id !== from)
         logInteraction(l, "cambio_etapa", { body: null, details: { from_stage_id: from, to_stage_id: body.stage_id }, author_id: ctx.user.id, occurred_at: l.updated_at });
+      if (body.assigned_agent_id !== undefined && body.assigned_agent_id !== fromAgent)
+        logInteraction(l, "reasignacion", { body: null, details: { from_agent: agentRef(fromAgent), to_agent: agentRef(body.assigned_agent_id) }, author_id: ctx.user.id, occurred_at: l.updated_at });
       save();
       return HttpResponse.json(toLead(l));
     }),
@@ -472,6 +510,7 @@ export const handlers = [
       if (!l) return notFound();
       if (ctx.user.role !== "admin" && l.assigned_agent_id !== ctx.user.id) return problem(403, "Solo podés registrar interacciones en los leads que tenés asignados", "forbidden");
       const body = (await request.json()) as InteractionInput;
+      if (notText(body, ["type_id", "body", "occurred_at"])) return INVALID_BODY();
       const type = db().interaction_types.find((t) => t.id === body.type_id && t.org_id === ctx.org.id);
       if (!type || type.system) return problem(422, "Tipo de interacción inválido", "invalid");
       const text = body.body?.trim() || null;
