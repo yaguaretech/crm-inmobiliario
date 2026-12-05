@@ -250,6 +250,7 @@ const TEXT_LIMITS: Record<string, [label: string, max: number]> = {
   notes: ["Notas", 5000],
   note: ["Nota", 5000],
   q: ["Búsqueda", 200],
+  city: ["Ciudad", 200],
 };
 function badText(fields: Record<string, unknown>) {
   for (const [key, value] of Object.entries(fields)) {
@@ -265,6 +266,12 @@ function badText(fields: Record<string, unknown>) {
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const badEmail = (email: unknown) => typeof email === "string" && email.trim() !== "" && !EMAIL.test(email.trim());
 const cleanOptional = (v: string | null | undefined) => v?.trim() || null;
+
+const UNIT_ENUMS = {
+  kind: new Set(["lote", "casa", "departamento", "duplex", "monoambiente", "local", "oficina", "deposito"]),
+  status: new Set(["disponible", "reservado", "vendido"]),
+  operation: new Set(["venta", "alquiler"]),
+};
 
 const validChannel = new Set(["whatsapp", "instagram", "facebook", "web", "referido", "otro"]);
 const validOperation = new Set(["compra", "alquiler"]);
@@ -545,7 +552,9 @@ export const handlers = [
     authed(({ request, ctx }) => {
       const p = new URL(request.url).searchParams;
       const q = p.get("q")?.trim();
-      const city = p.get("city");
+      const city = p.get("city")?.trim();
+      const bad = badText({ q, city });
+      if (bad) return bad;
       let rows = db().developments.filter((d) => d.org_id === ctx.org.id);
       if (q) rows = rows.filter((d) => includes(d.name, q) || includes(d.city, q));
       if (city) rows = rows.filter((d) => d.city === city);
@@ -574,9 +583,12 @@ export const handlers = [
       if (dev) rows = rows.filter((u) => (dev === "none" ? u.development_id === null : u.development_id === dev));
       for (const key of ["kind", "status", "operation"] as const) {
         const v = p.get(key);
+        if (v !== null && !UNIT_ENUMS[key].has(v)) return INVALID_BODY(); // outside the contract's enum: 422, as in the API
         if (v) rows = rows.filter((u) => u[key] === v);
       }
       const q = p.get("q")?.trim();
+      const bad = badText({ q });
+      if (bad) return bad;
       if (q) rows = rows.filter((u) => includes(u.title, q) || includes(u.code, q) || includes(u.city, q));
       return HttpResponse.json(rows.map(toUnit));
     }),

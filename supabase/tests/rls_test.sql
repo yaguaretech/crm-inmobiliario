@@ -122,6 +122,11 @@ select t.ok((select phone_country from organizations where id = current_setting(
   'onboarding stores the country; the old 3-argument call still works');
 select t.throws($$ update organizations set phone_country = '+595' where slug = 'beta' $$, '23514', 'the country is digits only');
 
+select t.ok(not exists (select 1 from pg_policies where schemaname = 'public' and tablename in ('developments', 'units') and cmd = 'ALL'),
+  'catalog write policies are split by command (no overlap with the read policy)');
+select t.ok((select public from storage.buckets where id = 'org-public') and not (select public from storage.buckets where id = 'org-files'),
+  'catalog photos bucket is public; the files bucket stays private');
+
 -- ───────── anonymous ─────────
 
 set role anon;
@@ -252,6 +257,8 @@ select t.throws($$ select public.aguavista_set_lot_status('20000000-0000-0000-00
 select t.ok((select count(*) from storage.objects) = 0, 'storage starts empty');
 select t.throws($$ insert into storage.objects (bucket_id, name) values ('org-files', '$$ || current_setting('t.org_a') || $$/logo.png') $$,
   '42501', 'agents cannot upload files');
+select t.throws($$ insert into storage.objects (bucket_id, name) values ('org-public', '$$ || current_setting('t.org_a') || $$/units/x.jpg') $$,
+  '42501', 'agents cannot upload catalog photos');
 reset role;
 
 -- ───────── admin of A ─────────
@@ -284,6 +291,16 @@ select t.ok(t.affected($$ insert into storage.objects (bucket_id, name) values (
   'admin uploads to their organization''s folder');
 select t.throws($$ insert into storage.objects (bucket_id, name) values ('org-files', '$$ || current_setting('t.org_b') || $$/logo.png') $$,
   '42501', 'admin cannot upload to another organization''s folder');
+select t.ok(t.affected($$ insert into storage.objects (bucket_id, name) values ('org-public', '$$ || current_setting('t.org_a') || $$/units/a-1.jpg') $$) = 1,
+  'admin uploads catalog photos to their organization''s public folder');
+select t.throws($$ insert into storage.objects (bucket_id, name) values ('org-public', '$$ || current_setting('t.org_b') || $$/units/b-1.jpg') $$,
+  '42501', 'admin cannot upload catalog photos to another organization''s folder');
+select t.ok(t.affected($$ insert into storage.objects (bucket_id, name) values ('org-public', '$$ || current_setting('t.org_a') || $$/units/a-1.jpg')
+  on conflict (bucket_id, name) do update set bucket_id = excluded.bucket_id $$) = 1,
+  'admin replaces a catalog photo (upsert)');
+select t.ok(t.affected($$ insert into developments (name, city, source_ref) values ('Importado', 'Encarnación', 'dev-1') $$) = 1, 'admin creates a development');
+select t.throws($$ insert into developments (name, city, source_ref) values ('Otra vez', 'Encarnación', 'dev-1') $$,
+  '23505', 'the source reference is unique per organization (the import updates instead)');
 select t.throws($$ insert into organization_modules (org_id, module_key, enabled) values ('$$ || current_setting('t.org_a') || $$', 'chatbot', true)
   on conflict (org_id, module_key) do update set enabled = true $$, '42501', 'admins cannot turn modules on by themselves');
 reset role;

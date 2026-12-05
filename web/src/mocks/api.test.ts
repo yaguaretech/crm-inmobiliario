@@ -305,6 +305,10 @@ describe("validación de textos y del inmueble", () => {
     expect(await title("POST", "/clients", { name: "Ana", phone: "+595 974 000 003", notes: "n".repeat(5001) })).toBe("Notas: hasta 5000 caracteres");
     expect(await title("GET", `/clients?q=${"a".repeat(201)}`)).toBe("Búsqueda: hasta 200 caracteres");
     expect(await title("GET", "/leads?q=a%00")).toBe("Búsqueda: tiene un carácter inválido");
+    expect(await title("GET", "/developments?q=a%00")).toBe("Búsqueda: tiene un carácter inválido");
+    expect(await title("GET", `/developments?city=${"c".repeat(201)}`)).toBe("Ciudad: hasta 200 caracteres");
+    expect(await title("GET", `/units?q=${"u".repeat(201)}`)).toBe("Búsqueda: hasta 200 caracteres");
+    expect(await title("GET", "/units?kind=chalet")).toBe("Revisá los datos enviados");
 
     const client = (await call<{ id: string }>(SOLARI_AGENT, "POST", "/clients", { name: "Ana", phone: "+595 974 000 004", email: " " })).data;
     expect((await call<{ email: string | null }>(SOLARI_AGENT, "GET", `/clients/${client.id}`)).data.email).toBeNull();
